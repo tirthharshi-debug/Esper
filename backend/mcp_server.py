@@ -33,8 +33,8 @@ async def desktop_click(x: int, y: int, button: int = 1) -> dict:
     """Click at coordinates (x, y) on the virtual desktop.
 
     Args:
-        x: X coordinate (0-1280)
-        y: Y coordinate (0-800)
+        x: X coordinate (0-1366)
+        y: Y coordinate (0-768)
         button: Mouse button (1=left, 2=middle, 3=right)
     """
     return await _call_sandbox("/click", "POST", {"x": x, "y": y, "button": button})
@@ -45,8 +45,8 @@ async def desktop_double_click(x: int, y: int) -> dict:
     """Double-click at coordinates (x, y) on the virtual desktop.
 
     Args:
-        x: X coordinate (0-1280)
-        y: Y coordinate (0-800)
+        x: X coordinate (0-1366)
+        y: Y coordinate (0-768)
     """
     return await _call_sandbox("/double_click", "POST", {"x": x, "y": y})
 

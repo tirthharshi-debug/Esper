@@ -9,6 +9,7 @@ import base64
 import subprocess
 import asyncio
 import urllib.request
+from urllib.parse import urlparse
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict
 from fastapi import FastAPI, HTTPException, Query, Body
@@ -247,8 +248,13 @@ _SECRET_PATTERNS = [
     (re.compile(r"AIza[0-9A-Za-z\-_]{20,}"), "[REDACTED_GEMINI_KEY]"),
     (re.compile(r"sk-[0-9A-Za-z\-_]{16,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"gsk_[0-9A-Za-z\-_]{16,}"), "[REDACTED_GROQ_KEY]"),
+    (re.compile(r"Bearer\s+[A-Za-z0-9._\-]+"), "Bearer [REDACTED]"),
     (
-        re.compile(r"(GEMINI_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY)\s*=\s*['\"]?[^\s'\"]+"),
+        re.compile(
+            r"(GEMINI_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|"
+            r"GROQ_API_KEY|DEEPSEEK_API_KEY|MISTRAL_API_KEY|TOGETHER_API_KEY|"
+            r"FIREWORKS_API_KEY)\s*=\s*['\"]?[^\s'\"]+"
+        ),
         r"\1=[REDACTED]",
     ),
 ]
@@ -688,17 +694,24 @@ async def write_file(request: WriteFileRequest):
     if not os.path.isabs(target_path):
         base_dir = "/workspace" if os.path.exists("/workspace") else "/tmp/work"
         target_path = os.path.join(base_dir, target_path)
-    parent = os.path.dirname(target_path)
+    real_path = os.path.realpath(target_path)
+    allowed = any(
+        real_path == root or real_path.startswith(root + os.sep)
+        for root in ALLOWED_FILE_ROOTS
+    )
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Access denied outside /root/Desktop and /tmp/work")
+    parent = os.path.dirname(real_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
     try:
-        with open(target_path, "w", encoding="utf-8") as f:
+        with open(real_path, "w", encoding="utf-8") as f:
             f.write(request.content)
     except OSError as exc:
-        raise HTTPException(status_code=400, detail=f"Cannot write file {target_path}: {exc}")
+        raise HTTPException(status_code=400, detail=f"Cannot write file {real_path}: {exc}")
     return {
         "status": "written",
-        "path": target_path,
+        "path": real_path,
         "bytes": len(request.content.encode("utf-8")),
     }
 
@@ -708,6 +721,9 @@ async def open_url(request: OpenUrlRequest):
     url = request.url.strip()
     if not url:
         raise HTTPException(status_code=400, detail="URL is required")
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise HTTPException(status_code=400, detail="Only http and https URLs are allowed")
 
     def _open_or_reuse() -> bool:
         _ensure_firefox_cdp_prefs()

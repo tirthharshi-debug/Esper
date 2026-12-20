@@ -2,8 +2,8 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV DISPLAY=:99
-ENV RESOLUTION=1280x800x24
-ENV TZ=Asia/Kolkata
+ENV RESOLUTION=1366x768x24
+ENV TZ=UTC
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
@@ -57,8 +57,8 @@ RUN mkdir -p /app /root/.config/xfce4 /etc/firefox/policies /root/Desktop /tmp/w
     && chmod +x /usr/local/bin/firefox \
     && sed -i 's|^Exec=firefox|Exec=/usr/local/bin/firefox|g' /usr/share/applications/firefox*.desktop 2>/dev/null || true \
     && printf 'WebBrowser=firefox\n' > /root/.config/xfce4/helpers.rc \
-    && ln -snf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime \
-    && echo "Asia/Kolkata" > /etc/timezone
+    && ln -snf /usr/share/zoneinfo/UTC /etc/localtime \
+    && echo "UTC" > /etc/timezone
 
 EXPOSE 6080 8000
 

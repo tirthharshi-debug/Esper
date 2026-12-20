@@ -652,7 +652,12 @@ app = FastAPI(title="Esper Backend", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -2194,7 +2199,11 @@ async def list_schedules():
                 "skill_name": r[1],
                 "interval_minutes": int(r[2]),
                 "enabled": bool(r[3]),
-                "webhook_token": r[4],
+                "webhook_token": (
+                    f"****{r[4][-4:]}"
+                    if r[4] and len(r[4]) > 4
+                    else ("****" if r[4] else "")
+                ),
                 "provider": r[5],
                 "model": r[6],
                 "last_run_at": r[7],
@@ -2325,12 +2334,11 @@ async def webhook_trigger_skill(
             "SELECT id, webhook_token, provider, model FROM skill_schedules WHERE skill_name = ?",
             (safe_skill,),
         ).fetchone()
-    if row and row[1]:
-        if not token or not secrets.compare_digest(token, row[1]):
-            raise HTTPException(status_code=401, detail="Invalid or missing webhook token")
-        sched_id, prov_s, mod_s = row[0], row[2], row[3]
-    else:
-        sched_id, prov_s, mod_s = "", last_active_provider, last_active_model
+    if not row:
+        raise HTTPException(status_code=403, detail="No schedule configured for this skill")
+    if not row[1] or not token or not secrets.compare_digest(token, row[1]):
+        raise HTTPException(status_code=401, detail="Invalid or missing webhook token")
+    sched_id, prov_s, mod_s = row[0], row[2], row[3]
 
     if agent and agent.running:
         raise HTTPException(status_code=409, detail="Manual agent run is currently active")

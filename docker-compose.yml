@@ -5,8 +5,8 @@ services:
       dockerfile: Dockerfile
     container_name: ai-virtual-desktop-sandbox
     ports:
-      - "6080:6080"  # noVNC web interface
-      - "8000:8000"  # Agent daemon API
+      - "127.0.0.1:6080:6080"  # noVNC web interface
+      - "127.0.0.1:8000:8000"  # Agent daemon API
     volumes:
       - ./workspace/desktop:/root/Desktop
       - ./workspace/work:/tmp/work
@@ -37,7 +37,7 @@ services:
     container_name: ai-virtual-desktop-backend
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--reload"]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./backend:/app
       - ./workspace/desktop:/root/Desktop
@@ -73,7 +73,7 @@ services:
       dockerfile: Dockerfile
     container_name: ai-virtual-desktop-frontend
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/index.html:/app/index.html

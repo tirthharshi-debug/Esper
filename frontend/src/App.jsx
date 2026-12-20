@@ -1649,6 +1649,10 @@ function App() {
   const connectWebSocket = useCallback(() => {
     const state = wsRef.current?.readyState
     if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+      reconnectTimeoutRef.current = null
+    }
     intentionalWsCloseRef.current = false
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = `${protocol}//${window.location.host}/ws/logs`
@@ -1665,6 +1669,7 @@ function App() {
 
     ws.onclose = () => {
       if (intentionalWsCloseRef.current) return
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current)
       reconnectTimeoutRef.current = setTimeout(connectWebSocket, 3000)
     }
 
