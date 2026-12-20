@@ -1276,6 +1276,10 @@ function App() {
     setModelTestResult(null)
   }, [provider, model, apiKey])
 
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname)
+
   useEffect(() => {
     const savedKey = localStorage.getItem(`ai_vd_api_key_${provider}`) || ''
     setApiKey(savedKey)
@@ -1293,17 +1297,20 @@ function App() {
     const knownList = liveModelsByProvider[provider]?.length ? liveModelsByProvider[provider] : (p?.models || [])
     setCustomModelMode(Boolean(knownList.length && !knownList.includes(nextModel)))
 
-    fetchLiveModelsForProvider(provider, savedKey)
-  }, [provider, fetchLiveModelsForProvider])
+    if (isLocalHost && view === 'workspace') {
+      fetchLiveModelsForProvider(provider, savedKey)
+    }
+  }, [provider, fetchLiveModelsForProvider, isLocalHost, view])
 
   useEffect(() => {
+    if (!isLocalHost || view !== 'workspace') return
     const trimmed = apiKey.trim()
     if (trimmed !== '' && !isRealUiKey(trimmed)) return
     const t = setTimeout(() => {
       fetchLiveModelsForProvider(provider, apiKey)
     }, 550)
     return () => clearTimeout(t)
-  }, [apiKey, provider, fetchLiveModelsForProvider])
+  }, [apiKey, provider, fetchLiveModelsForProvider, isLocalHost, view])
 
   const handleApiKeyChange = (value) => {
     setApiKey(value)
@@ -1681,7 +1688,7 @@ function App() {
   }, [handleWebSocketMessage])
 
   useEffect(() => {
-    if (view !== 'workspace') return
+    if (view !== 'workspace' || !isLocalHost) return
     connectWebSocket()
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -1735,7 +1742,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (view !== 'workspace') return
+    if (view !== 'workspace' || !isLocalHost) return
     const onWindowFocus = () => {
       syncHostToSandbox()
       syncSandboxToHost()
@@ -1758,14 +1765,14 @@ function App() {
   }, [view, syncHostToSandbox, syncSandboxToHost])
 
   useEffect(() => {
-    if (view !== 'workspace' || activeTab !== 'studio') return
+    if (view !== 'workspace' || activeTab !== 'studio' || !isLocalHost) return
     fetchBrowserContext()
     const timer = setInterval(fetchBrowserContext, 5000)
     return () => clearInterval(timer)
   }, [view, activeTab, fetchBrowserContext])
 
   useEffect(() => {
-    if (view !== 'workspace') return
+    if (view !== 'workspace' || !isLocalHost) return
     fetch('/api/status')
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
@@ -1818,13 +1825,14 @@ function App() {
   }, [view, fetchSkills, fetchFiles])
 
   useEffect(() => {
+    if (view !== 'workspace' || !isLocalHost) return
     if (activeTab === 'files') fetchFiles()
     if (activeTab === 'skills') {
       fetchSkills()
       fetchSchedules()
     }
     if (activeTab === 'history') fetchHistory()
-  }, [activeTab, fetchFiles, fetchSkills, fetchSchedules, fetchHistory])
+  }, [view, isLocalHost, activeTab, fetchFiles, fetchSkills, fetchSchedules, fetchHistory])
 
   useEffect(() => {
     const el = chatTextareaRef.current
@@ -2564,10 +2572,10 @@ function App() {
     : STATUS_STYLES[status] || STATUS_STYLES.idle
 
   useEffect(() => {
-    if (view !== 'workspace' || !isActive) return
+    if (view !== 'workspace' || !isActive || !isLocalHost) return
     const timer = setInterval(fetchFiles, 4000)
     return () => clearInterval(timer)
-  }, [view, isActive, fetchFiles])
+  }, [view, isActive, isLocalHost, fetchFiles])
 
   const isFallbackActive = Boolean(activeModel && activeModel !== model && activeModel !== 'skill-replay')
   const isEmptyStudio = chatMessages.length === 0 && steps.length === 0 && !finalSummary && !lastError && !sendingChat
@@ -2593,18 +2601,24 @@ function App() {
   }, [])
 
   const checkBackendHealth = useCallback(async () => {
+    if (!isLocalHost) {
+      setBackendHealth('offline')
+      return
+    }
     setBackendHealth('checking')
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 2500)
     try {
       const res = await fetch('/api/health', { signal: controller.signal })
-      setBackendHealth(res.ok ? 'online' : 'offline')
+      const ct = res.headers.get('content-type') || ''
+      const data = res.ok && ct.includes('application/json') ? await res.json().catch(() => null) : null
+      setBackendHealth(data?.status === 'ok' ? 'online' : 'offline')
     } catch {
       setBackendHealth('offline')
     } finally {
       clearTimeout(timer)
     }
-  }, [])
+  }, [isLocalHost])
 
   useEffect(() => {
     if (view === 'workspace') {
@@ -2669,7 +2683,7 @@ function App() {
 
   if (backendHealth === 'offline') {
     const quickstartCmds = [
-      'git clone https://github.com/tirthharshi-debug/esper.git && cd esper',
+      'git clone https://github.com/tirthharshi-debug/Esper.git && cd Esper',
       'cp .env.example .env',
       'docker compose up -d'
     ].join('\n')
