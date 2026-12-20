@@ -1316,8 +1316,19 @@ async def clear_checkpoints():
 @app.post("/reset_desktop")
 async def reset_desktop():
     def _clean_procs_and_work():
-        for proc_pat in ("firefox", "set_wallpaper.py"):
-            subprocess.run(["pkill", "-9", "-f", proc_pat], capture_output=True)
+        for bin_name in ("firefox", "firefox-esr", "firefox-bin", "Web Content"):
+            subprocess.run(["pkill", "-9", "-x", bin_name], capture_output=True)
+        try:
+            import psutil
+            for proc in psutil.process_iter(["pid", "cmdline"]):
+                cmdline = proc.info.get("cmdline") or []
+                if len(cmdline) >= 2 and os.path.basename(str(cmdline[1])) == "set_wallpaper.py":
+                    try:
+                        os.kill(proc.info["pid"], signal.SIGKILL)
+                    except OSError:
+                        pass
+        except Exception:
+            pass
         shutil.rmtree(CHECKPOINTS_ROOT, ignore_errors=True)
         return run_bash(
             "rm -f /root/.mozilla/firefox/*/lock /root/.mozilla/firefox/*/.parentlock /tmp/screen.png 2>/dev/null || true; "

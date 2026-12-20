@@ -517,7 +517,7 @@ class ActionStep:
     stdout: str = ""
     stderr: str = ""
     model_used: str = ""
-    screenshot_thumb: str = ""
+    screenshot_thumb: Optional[str] = None
     timestamp: float = field(default_factory=time.time)
 
 
@@ -2348,6 +2348,7 @@ Recent Action History (last 14 steps):
                             continue
 
                 self.steps.append(step)
+                self._prune_old_step_thumbs(keep=30)
                 step_index = len(self.steps)
 
                 if on_step:
@@ -2450,6 +2451,7 @@ Recent Action History (last 14 steps):
                         screenshot_thumb=thumb_b64,
                     )
                     self.steps.append(error_step)
+                    self._prune_old_step_thumbs(keep=30)
                     if on_step:
                         await on_step(error_step, len(self.steps))
 
@@ -2636,6 +2638,14 @@ Recent Action History (last 14 steps):
         self._resume_event.set()
         if self.running:
             self.status = "running"
+
+    def _prune_old_step_thumbs(self, keep: int = 30) -> None:
+        cutoff = len(self.steps) - keep
+        if cutoff <= 0:
+            return
+        for s in self.steps[:cutoff]:
+            if s.screenshot_thumb is not None:
+                s.screenshot_thumb = None
 
     def stop(self):
         self.stopped = True

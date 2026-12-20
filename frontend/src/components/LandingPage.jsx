@@ -588,6 +588,10 @@ export default function LandingPage({ onLaunchWorkspace }) {
     : 'Self-Hosted Docker Runtime'
 
   useEffect(() => {
+    if (!isLocalHost) {
+      setSandboxOnline(false)
+      return undefined
+    }
     let mounted = true
     const checkHealth = async () => {
       const controller = new AbortController()
@@ -616,7 +620,7 @@ export default function LandingPage({ onLaunchWorkspace }) {
     return () => {
       mounted = false
     }
-  }, [])
+  }, [isLocalHost])
 
   useEffect(() => {
     if (!demoPlaying) return undefined

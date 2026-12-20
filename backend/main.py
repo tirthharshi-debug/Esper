@@ -2,6 +2,7 @@ import os
 import re
 import time
 import json
+import logging
 import secrets
 import sqlite3
 import asyncio
@@ -48,8 +49,18 @@ REPLAYABLE_ACTIONS = {
     ActionType.DOUBLE_CLICK,
 }
 
+logger = logging.getLogger(__name__)
 agent: Optional[AgentLoop] = None
+agent_lock = asyncio.Lock()
 active_agent_task: Optional[asyncio.Task] = None
+
+
+def _log_task_exception(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error("Unhandled background agent task error: %s", exc, exc_info=exc)
 active_websockets: list[WebSocket] = []
 chat_history: List[Dict[str, Any]] = []
 session_history: List[Dict[str, Any]] = []
@@ -989,6 +1000,7 @@ def _launch_agent_task(
             })
 
     active_agent_task = asyncio.create_task(run_agent())
+    active_agent_task.add_done_callback(_log_task_exception)
 
 
 @app.get("/api/health")
@@ -1144,7 +1156,8 @@ async def chat_endpoint(request: ChatRequest):
 
     ack = classification.get("reply") or "Starting desktop execution now."
     await _append_chat("assistant", ack)
-    _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files)
+    async with agent_lock:
+        _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files)
     session_history.append({"role": "user", "content": message})
     return {"mode": "agent", "reply": ack, "goal": message, "resolved_model": active_model, "session_id": active_session_id}
 
@@ -1152,47 +1165,49 @@ async def chat_endpoint(request: ChatRequest):
 @app.post("/api/start")
 async def start_agent(request: StartRequest):
     global agent
-    if agent and agent.status in ("failed", "stopped", "done", "completed", "error"):
-        agent.running = False
-    if agent and agent.running:
-        raise HTTPException(status_code=400, detail="Agent already running")
-
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
-    await _append_chat("user", request.goal)
-    _launch_agent_task(request.goal, provider, request.model, api_key, request.llm_timeout)
+    async with agent_lock:
+        if agent and agent.status in ("failed", "stopped", "done", "completed", "error"):
+            agent.running = False
+        if agent and agent.running:
+            raise HTTPException(status_code=400, detail="Agent already running")
+        await _append_chat("user", request.goal)
+        _launch_agent_task(request.goal, provider, request.model, api_key, request.llm_timeout)
     return {"status": "started", "goal": request.goal}
 
 
 @app.post("/api/webhook/run")
 async def webhook_run(request: WebhookRunRequest):
-    global agent
-    if agent and agent.running:
-        raise HTTPException(status_code=400, detail="Agent already running")
-
+    global agent, active_agent_task
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
     sandbox_url = os.environ.get("SANDBOX_URL", "http://localhost:8000")
-    agent = AgentLoop(
-        sandbox_url=sandbox_url,
-        provider=provider,
-        model=request.model,
-        api_key=api_key,
-    )
     on_step, on_plan, on_human_request = _make_callbacks()
 
-    if not request.wait_for_completion:
-        async def bg_run():
-            result = await agent.run(
-                request.goal,
-                on_step=on_step,
-                on_human_request=on_human_request,
-                on_plan=on_plan,
-            )
-            await broadcast_log({"type": "complete", "result": result})
+    async with agent_lock:
+        if agent and agent.running:
+            raise HTTPException(status_code=400, detail="Agent already running")
+        local_agent = AgentLoop(
+            sandbox_url=sandbox_url,
+            provider=provider,
+            model=request.model,
+            api_key=api_key,
+        )
+        agent = local_agent
+        if not request.wait_for_completion:
+            async def bg_run():
+                result = await local_agent.run(
+                    request.goal,
+                    on_step=on_step,
+                    on_human_request=on_human_request,
+                    on_plan=on_plan,
+                )
+                await broadcast_log({"type": "complete", "result": result})
 
-        asyncio.create_task(bg_run())
-        return {"status": "started", "goal": request.goal}
+            active_agent_task = asyncio.create_task(bg_run())
+            active_agent_task.add_done_callback(_log_task_exception)
+            return {"status": "started", "goal": request.goal}
 
-    result = await agent.run(
+    result = await local_agent.run(
         request.goal,
         on_step=on_step,
         on_human_request=on_human_request,
@@ -1937,16 +1952,36 @@ async def upload_workspace_files(files: List[UploadFile] = File(...)):
         if not target_real.startswith(root_real + os.sep):
             raise HTTPException(status_code=400, detail=f"Invalid filename: {raw_name}")
 
-        data = await up.read()
-        if len(data) > max_bytes:
-            raise HTTPException(status_code=413, detail=f"File '{safe_name}' exceeds 25 MB limit")
-
-        with open(target_real, "wb") as f:
-            f.write(data)
+        chunk_size = 1024 * 1024  # 1 MB chunks
+        total_bytes = 0
+        try:
+            with open(target_real, "wb") as f:
+                while True:
+                    chunk = await up.read(chunk_size)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > max_bytes:
+                        raise HTTPException(status_code=413, detail=f"File '{safe_name}' exceeds 25 MB limit")
+                    f.write(chunk)
+        except HTTPException:
+            if os.path.exists(target_real):
+                try:
+                    os.remove(target_real)
+                except OSError:
+                    pass
+            raise
+        except Exception:
+            if os.path.exists(target_real):
+                try:
+                    os.remove(target_real)
+                except OSError:
+                    pass
+            raise
 
         uploaded.append({
             "name": safe_name,
-            "size": len(data),
+            "size": total_bytes,
             "path": f"/workspace/{safe_name}",
         })
 

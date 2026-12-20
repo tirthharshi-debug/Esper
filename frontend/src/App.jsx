@@ -1279,6 +1279,10 @@ function App() {
   const isLocalHost =
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  const novncBaseUrl = (
+    import.meta.env.VITE_NOVNC_URL ||
+    `http://${typeof window !== 'undefined' ? window.location.hostname : 'localhost'}:6080`
+  ).replace(/\/+$/, '')
 
   useEffect(() => {
     const savedKey = localStorage.getItem(`ai_vd_api_key_${provider}`) || ''
@@ -3015,7 +3019,7 @@ function App() {
             <iframe
               key={vncKey}
               className="novnc-iframe w-full h-full block border-0"
-              src="http://localhost:6080/vnc.html?autoconnect=true&resize=scale&view_only=false"
+              src={`${novncBaseUrl}/vnc.html?autoconnect=true&resize=scale&view_only=false`}
               title="Virtual Desktop"
               allow="clipboard-read; clipboard-write"
               onLoad={() => setVncError(false)}
@@ -4528,7 +4532,7 @@ function App() {
                           <div className="text-[11px] text-[#6E6B64] mt-0.5">Launch the standalone noVNC viewer on port 6080 for full-tab control.</div>
                         </div>
                         <a
-                          href="http://localhost:6080/vnc.html?autoconnect=true&resize=scale"
+                          href={`${novncBaseUrl}/vnc.html?autoconnect=true&resize=scale`}
                           target="_blank"
                           rel="noreferrer"
                           className="shrink-0 px-3 py-1.5 rounded-lg border border-[#DCD9D2] bg-white hover:bg-[#F5F4F0] text-xs font-medium text-[#1A1917] transition-colors whitespace-nowrap"
