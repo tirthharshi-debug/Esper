@@ -1,0 +1,95 @@
+services:
+  sandbox:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile
+    container_name: ai-virtual-desktop-sandbox
+    ports:
+      - "6080:6080"  # noVNC web interface
+      - "8000:8000"  # Agent daemon API
+    volumes:
+      - ./workspace/desktop:/root/Desktop
+      - ./workspace/work:/tmp/work
+      - ./workspace/firefox-profile:/root/.mozilla/firefox
+    environment:
+      - DISPLAY=:99
+      - RESOLUTION=1366x768x24
+      - TZ=${TZ:-UTC}
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
+    shm_size: "1gb"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-virtual-desktop-backend
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--reload"]
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./backend:/app
+      - ./workspace/desktop:/root/Desktop
+      - ./workspace/work:/tmp/work
+    environment:
+      - SANDBOX_URL=http://sandbox:8000
+      - TZ=${TZ:-UTC}
+      - LLM_TIMEOUT_SEC=${LLM_TIMEOUT_SEC:-60}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - TOGETHER_API_KEY=${TOGETHER_API_KEY:-}
+      - FIREWORKS_API_KEY=${FIREWORKS_API_KEY:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai-virtual-desktop-frontend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+    environment:
+      - VITE_BACKEND_URL=http://backend:8080
+      - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ai-virtual-desktop-network
