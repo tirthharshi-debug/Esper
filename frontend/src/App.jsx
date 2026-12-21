@@ -2771,8 +2771,8 @@ function App() {
           'docker compose up -d'
         ].join('\n')
     return (
-      <div className="min-h-screen w-full overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex flex-col">
-        <div className="w-full max-w-2xl mx-auto px-4 pt-6 flex items-center justify-between">
+      <div className="min-h-screen w-full overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex flex-col items-center py-8 px-4">
+        <div className="w-full max-w-2xl mb-4 flex items-center justify-between">
           <button
             type="button"
             onClick={handleReturnHome}
@@ -2786,8 +2786,7 @@ function App() {
           </div>
         </div>
 
-        <div className="flex-1 flex items-center justify-center py-8 px-4">
-          <div className="max-w-2xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.06)] p-7 space-y-5">
+        <div className="max-w-2xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.06)] p-7 space-y-5">
             <div className="space-y-1.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F4F0] border border-[#E4E2DD] px-2.5 py-0.5 text-[11px] font-mono font-medium text-[#5C5953]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
@@ -2840,7 +2839,7 @@ function App() {
                   </span>
                   <div className="text-[13px] leading-snug pt-0.5">
                     <span className="font-semibold text-[#1A1917]">Clone &amp; start</span>
-                    <span className="text-[#6E6B64]"> — pull the repository and bring up the Docker stack.</span>
+                    <span className="text-[#6E6B64]">: pull the repository and bring up the Docker stack.</span>
                   </div>
                   <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
                     <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-white/10">
@@ -2873,7 +2872,7 @@ function App() {
                   </span>
                   <p className="m-0 text-[13px] leading-snug pt-0.5">
                     <span className="font-semibold text-[#1A1917]">Wait ~30s</span>
-                    <span className="text-[#6E6B64]"> — sandbox, backend, and frontend containers spin up.</span>
+                    <span className="text-[#6E6B64]">: sandbox, backend, and frontend containers spin up.</span>
                   </p>
                 </div>
 
@@ -2883,7 +2882,7 @@ function App() {
                   </span>
                   <p className="m-0 text-[13px] leading-snug pt-0.5">
                     <span className="font-semibold text-[#1A1917]">Launch &amp; configure</span>
-                    <span className="text-[#6E6B64]"> — open </span>
+                    <span className="text-[#6E6B64]">: open </span>
                     <code className="font-mono text-[11.5px] bg-[#F5F4F0] border border-[#E4E2DD] rounded px-1.5 py-0.5 text-[#1A1917]">localhost:5173/#/workspace</code>
                     <span className="text-[#6E6B64]"> and add any supported API key in Settings.</span>
                   </p>
@@ -2924,7 +2923,7 @@ function App() {
 
             {!isLocalHost && (
               <p className="text-[11px] text-[#6E6B64] leading-snug pt-3 border-t border-[#EAE8E2] m-0">
-                <code className="font-mono text-[#4A4843]">.env</code> setup is optional — API keys can also be pasted directly in Settings. See the{' '}
+                <code className="font-mono text-[#4A4843]">.env</code> setup is optional, since API keys can also be pasted directly in Settings. See the{' '}
                 <a
                   href="https://github.com/tirthharshi-debug/Esper#readme"
                   target="_blank"
@@ -2937,7 +2936,6 @@ function App() {
               </p>
             )}
           </div>
-        </div>
       </div>
     )
   }
@@ -3262,7 +3260,7 @@ function App() {
                       onClick={handleResume}
                       className="flex-[1.3] py-2.5 rounded-xl bg-[#1A1917] hover:bg-[#2E2D2A] text-white text-xs font-semibold transition-colors"
                     >
-                      I've Completed This — Resume
+                      I've Completed This - Resume
                     </button>
                   </div>
                 </div>
@@ -3795,7 +3793,7 @@ function App() {
                             onClick={handleResume}
                             className="w-full py-2 rounded-lg bg-[#1A1917] hover:bg-[#2E2D2A] text-white text-xs font-semibold transition-colors"
                           >
-                            {status === 'human_control' ? 'Resume Agent →' : "I've Completed This — Resume"}
+                            {status === 'human_control' ? 'Resume Agent →' : "I've Completed This - Resume"}
                           </button>
                         </div>
                       )}

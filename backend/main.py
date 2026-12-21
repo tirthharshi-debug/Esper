@@ -1183,7 +1183,7 @@ async def chat_endpoint(request: ChatRequest):
         agent.steer(message)
         await broadcast_log({"type": "status", "status": "running"})
         await broadcast_log({"type": "steer", "message": message})
-        reply = "Instruction received—resuming desktop execution."
+        reply = "Instruction received. Resuming desktop execution."
         await _append_chat("assistant", reply)
         return {"mode": "steer", "reply": reply}
 
@@ -1362,7 +1362,7 @@ async def _distill_skill_markdown(
         "## Steps",
     ]
     for i, s in enumerate(steps, start=1):
-        fallback_lines.append(f"{i}. `{s.get('action')}` — {s.get('thought', '')[:160]}")
+        fallback_lines.append(f"{i}. `{s.get('action')}` - {s.get('thought', '')[:160]}")
     if final_summary:
         fallback_lines.extend(["", "## Expected Deliverable", final_summary[:600]])
     fallback_md = "\n".join(fallback_lines) + "\n"
