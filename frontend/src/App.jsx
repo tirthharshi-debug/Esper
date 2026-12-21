@@ -2772,7 +2772,7 @@ function App() {
         ].join('\n')
     return (
       <div className="h-screen w-screen overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex items-center justify-center p-6">
-        <div className="max-w-xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.08)] p-8 space-y-6">
+        <div className="max-w-xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.08)] p-8 space-y-5">
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D95D39]/10 border border-[#D95D39]/30 px-3 py-1 text-[11px] font-mono font-semibold text-[#D95D39]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
@@ -2786,7 +2786,18 @@ function App() {
                 ? 'The live Ubuntu Xfce + Firefox virtual desktop runs inside a local Docker container on your machine rather than on a static public host. Start the stack locally to unlock the interactive workspace.'
                 : 'This site is the hosted overview for Esper. To launch the live Linux desktop sandbox, run it locally in Docker on your machine.'}
             </p>
+            {!isLocalHost && (
+              <p className="text-[11px] font-mono text-[#6E6B64] pt-0.5 m-0">
+                Requires: Docker Desktop (or Docker Engine + Compose) · Git
+              </p>
+            )}
           </div>
+
+          {!isLocalHost && (
+            <div className="text-xs font-medium text-[#1A1917]">
+              1. Clone the repo &amp; start containers
+            </div>
+          )}
 
           <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10">
@@ -2814,33 +2825,78 @@ function App() {
             </pre>
           </div>
 
+          {!isLocalHost && (
+            <div className="space-y-1.5 text-xs text-[#4A4843] leading-relaxed">
+              <p className="m-0">
+                <span className="font-medium text-[#1A1917]">2.</span> Wait ~30s for the sandbox, backend, and frontend containers to start.
+              </p>
+              <p className="m-0">
+                <span className="font-medium text-[#1A1917]">3.</span> Open <code className="font-mono text-[11px] bg-[#F5F4F0] border border-[#E4E2DD] rounded px-1 py-0.5 text-[#1A1917]">localhost:5173/#/workspace</code> and add your API key in Settings (Gemini, OpenAI, Anthropic, Cloudflare Workers AI, OpenRouter, Groq, Ollama, or Custom).
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3 pt-1">
             {isLocalHost ? (
-              <button
-                type="button"
-                onClick={checkBackendHealth}
-                className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
-              >
-                Retry Connection
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={checkBackendHealth}
+                  className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
+                >
+                  Retry Connection
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReturnHome}
+                  className="px-5 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#EBE9E3] border border-[#DCD9D2] text-[#1A1917] text-xs font-medium transition-colors"
+                >
+                  ← Back to Landing Page
+                </button>
+              </>
             ) : (
+              <>
+                <a
+                  href="http://localhost:5173/#/workspace"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
+                >
+                  Open Local Workspace (localhost:5173)
+                </a>
+                <a
+                  href="https://github.com/tirthharshi-debug/Esper"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#EBE9E3] border border-[#DCD9D2] text-[#1A1917] text-xs font-medium transition-colors"
+                >
+                  View on GitHub
+                </a>
+                <button
+                  type="button"
+                  onClick={handleReturnHome}
+                  className="text-xs font-medium text-[#6E6B64] hover:text-[#1A1917] transition-colors px-1 py-1"
+                >
+                  ← Back to Landing Page
+                </button>
+              </>
+            )}
+          </div>
+
+          {!isLocalHost && (
+            <p className="text-[11px] text-[#6E6B64] leading-relaxed pt-2 border-t border-[#EAE8E2] m-0">
+              <code className="font-mono text-[#4A4843]">.env</code> setup is optional — API keys can also be pasted directly in Settings. See the{' '}
               <a
-                href="http://localhost:5173/#/workspace"
+                href="https://github.com/tirthharshi-debug/Esper#readme"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
+                className="underline decoration-[#D95D39]/50 hover:text-[#1A1917] transition-colors"
               >
-                Open Local Workspace (localhost:5173)
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={handleReturnHome}
-              className="px-5 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#EBE9E3] border border-[#DCD9D2] text-[#1A1917] text-xs font-medium transition-colors"
-            >
-              ← Back to Landing Page
-            </button>
-          </div>
+                README
+              </a>{' '}
+              for full configuration details.
+            </p>
+          )}
         </div>
       </div>
     )
