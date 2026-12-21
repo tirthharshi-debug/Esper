@@ -613,15 +613,15 @@ def _normalize_plan(raw_plan: Any) -> Optional[List[Dict[str, str]]]:
 
 
 def _compress_screenshot(png_b64: str) -> Tuple[str, str, str, Image.Image]:
-    """Return (llm_jpeg_b64_1024x640, thumb_jpeg_b64_480px, sha256_prefix, gray_160x100)."""
+    """Return (llm_jpeg_b64_1024x576, thumb_jpeg_b64_480px, sha256_prefix, gray_160x100)."""
     raw_bytes = base64.b64decode(png_b64)
     img_hash = hashlib.sha256(raw_bytes).hexdigest()[:16]
     with Image.open(io.BytesIO(raw_bytes)) as img:
         rgb = img.convert("RGB")
 
-        llm_img = rgb.resize((1024, 640), Image.Resampling.LANCZOS)
+        llm_img = rgb.resize((1024, 576), Image.Resampling.LANCZOS)
         llm_buf = io.BytesIO()
-        llm_img.save(llm_buf, format="JPEG", quality=78, optimize=True)
+        llm_img.save(llm_buf, format="JPEG", quality=72, optimize=True)
         llm_b64 = base64.b64encode(llm_buf.getvalue()).decode("utf-8")
 
         thumb_h = max(1, int(round(480 * (rgb.height / max(1, rgb.width)))))
@@ -851,7 +851,7 @@ async def _run_classify_once(
                         contents=[{"role": "user", "parts": [{"text": prompt}]}],
                         config=genai.types.GenerateContentConfig(
                             temperature=0.2,
-                            max_output_tokens=1024,
+                            max_output_tokens=256,
                             response_mime_type="application/json",
                         ),
                     ),
@@ -873,7 +873,7 @@ async def _run_classify_once(
         resp = await asyncio.wait_for(
             client.messages.create(
                 model=model,
-                max_tokens=1024,
+                max_tokens=256,
                 temperature=0.2,
                 messages=[{"role": "user", "content": prompt}],
             ),
@@ -890,7 +890,7 @@ async def _run_classify_once(
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.2,
-        "max_tokens": 1024,
+        "max_tokens": 256,
     }
     if provider == LLMProvider.OPENAI:
         kwargs["response_format"] = {"type": "json_object"}
@@ -1185,10 +1185,14 @@ class AgentLoop:
         self._recent_signatures: List[Tuple[str, str, str]] = []
         self._stuck_warning: str = ""
         self._prev_screenshot_b64: Optional[str] = None
+        self._last_screen_hash: str = ""
         self._last_ask_human_reason: str = ""
         self._ask_human_reject_count: int = 0
+        self._invalid_json_streak: int = 0
+        self._recovery_replans: int = 0
         self._prev_small_gray: Optional[Image.Image] = None
         self._unchanged_gui_streak: int = 0
+        self._http_client: Optional[httpx.AsyncClient] = None
         self.episodic_memory: List[str] = []
         self._last_compressed_step: int = 0
         self._resume_event: asyncio.Event = asyncio.Event()
@@ -1230,18 +1234,38 @@ class AgentLoop:
                 return item.get("title")
         return None
 
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = httpx.AsyncClient(
+                timeout=SANDBOX_ACTION_TIMEOUT,
+                limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+            )
+        return self._http_client
+
+    async def _close_http_client(self) -> None:
+        if self._http_client is not None and not self._http_client.is_closed:
+            try:
+                await self._http_client.aclose()
+            except Exception:
+                pass
+        self._http_client = None
+
     async def get_screenshot(self, som: bool = True) -> Dict[str, Any]:
-        async with httpx.AsyncClient(timeout=SANDBOX_SCREENSHOT_TIMEOUT) as client:
-            resp = await client.get(f"{self.sandbox_url}/screenshot", params={"som": "true" if som else "false"})
-            resp.raise_for_status()
-            return resp.json()
+        client = self._get_http_client()
+        resp = await client.get(
+            f"{self.sandbox_url}/screenshot",
+            params={"som": "true" if som else "false"},
+            timeout=SANDBOX_SCREENSHOT_TIMEOUT,
+        )
+        resp.raise_for_status()
+        return resp.json()
 
     async def get_ui_elements(self) -> List[Dict[str, Any]]:
         try:
-            async with httpx.AsyncClient(timeout=SANDBOX_UI_TIMEOUT) as client:
-                resp = await client.get(f"{self.sandbox_url}/ui_elements")
-                if resp.status_code == 200:
-                    return resp.json().get("elements", [])
+            client = self._get_http_client()
+            resp = await client.get(f"{self.sandbox_url}/ui_elements", timeout=SANDBOX_UI_TIMEOUT)
+            if resp.status_code == 200:
+                return resp.json().get("elements", [])
         except Exception:
             pass
         return []
@@ -1288,12 +1312,13 @@ class AgentLoop:
 
     async def _create_checkpoint(self, step_index: int, label: str = "") -> bool:
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.post(
-                    f"{self.sandbox_url}/checkpoints/{step_index}",
-                    json={"label": label},
-                )
-                return resp.status_code == 200
+            client = self._get_http_client()
+            resp = await client.post(
+                f"{self.sandbox_url}/checkpoints/{step_index}",
+                json={"label": label},
+                timeout=6.0,
+            )
+            return resp.status_code == 200
         except Exception:
             return False
 
@@ -1407,9 +1432,28 @@ class AgentLoop:
         ]
         return "\n".join(summary_lines), "\n".join(errors)
 
+    async def _wait_for_nav_settle(self, prev_hash: str, max_wait_s: float = 1.5, poll_s: float = 0.2) -> None:
+        deadline = time.monotonic() + max_wait_s
+        changed = False
+        last_poll_hash = prev_hash
+        while time.monotonic() < deadline:
+            await asyncio.sleep(poll_s)
+            try:
+                shot = await self.get_screenshot(som=False)
+                raw = base64.b64decode(shot.get("image_base64", ""))
+                cur_hash = hashlib.sha256(raw).hexdigest()[:16] if raw else ""
+                if cur_hash:
+                    if cur_hash != prev_hash:
+                        if changed and cur_hash == last_poll_hash:
+                            return
+                        changed = True
+                    last_poll_hash = cur_hash
+            except Exception:
+                continue
+
     async def execute_action(self, step: ActionStep) -> Dict[str, Any]:
         if step.action == ActionType.WAIT:
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(1.0)
             return {"status": "waited"}
         if step.action == ActionType.MCP_TOOL:
             srv_key = (step.mcp_server or "").strip().lower()
@@ -1435,19 +1479,23 @@ class AgentLoop:
                 return {"status": "recoverable_error", "error": step.stderr}
 
         timeout_val = SANDBOX_BASH_TIMEOUT if step.action == ActionType.BASH else SANDBOX_ACTION_TIMEOUT
-        async with httpx.AsyncClient(timeout=timeout_val) as client:
+        client = self._get_http_client()
+        if True:
             if step.action == ActionType.WRITE_FILE:
                 resp = await client.post(
                     f"{self.sandbox_url}/write_file",
-                    json={"path": step.path, "content": step.content}
+                    json={"path": step.path, "content": step.content},
+                    timeout=timeout_val,
                 )
             elif step.action == ActionType.OPEN_URL:
+                prev_hash = self._last_screen_hash
                 resp = await client.post(
                     f"{self.sandbox_url}/open_url",
-                    json={"url": step.url or step.text}
+                    json={"url": step.url or step.text},
+                    timeout=timeout_val,
                 )
                 resp.raise_for_status()
-                await asyncio.sleep(1.5)
+                await self._wait_for_nav_settle(prev_hash, max_wait_s=1.5, poll_s=0.2)
                 return resp.json()
             elif step.action == ActionType.CLICK_ELEMENT:
                 eid, ex, ey = self._resolve_element_id(step.element_id)
@@ -1556,7 +1604,8 @@ class AgentLoop:
             elif step.action == ActionType.BASH:
                 resp = await client.post(
                     f"{self.sandbox_url}/bash",
-                    json={"command": step.text}
+                    json={"command": step.text},
+                    timeout=timeout_val,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -1701,7 +1750,7 @@ Return ONLY valid JSON:
         self,
         screenshot_jpeg_b64: str,
         ui_elements: Optional[List[Dict[str, Any]]] = None,
-        max_images: int = 2,
+        max_images: int = 1,
     ) -> List[Dict[str, Any]]:
         """Build the Operator prompt with screenshot, UI elements, plan, steering, and history."""
         if self.provider == LLMProvider.GEMINI:
@@ -1737,7 +1786,7 @@ Available actions:
 - close_tab: Close the current browser tab (ctrl+w)
 - switch_tab: Switch to browser tab N ("amount": 1..8)
 - scroll: Scroll at (x, y) or cursor ("direction": "up"|"down", "amount": 3, optional "x", "y")
-- wait: Wait 2 seconds for page/app load
+- wait: Wait 1 second for page/app load
 - parallel_subtasks: Run up to 3 independent headless sub-agents concurrently (ONLY when sub-tasks use bash/write_file and write to distinct files without touching Firefox GUI; set "subtasks": [{{"title": "...", "goal": "...", "output_file": "/workspace/..."}}])
 - mcp_tool: Call an external MCP server tool (set "mcp_server", "mcp_tool", "mcp_args")
 - ask_human: Pause for human intervention STRICTLY for CAPTCHAs, 2FA/OTP, personal logins/passwords, payment confirmations, destructive actions, or explicit user approval. NEVER ask the user for pixel coordinates, CSS selectors, XPaths, or DOM element IDs. Write "requires_human_reason" in plain everyday language describing what to click or enter on screen.
@@ -1830,7 +1879,7 @@ SoM Tags: Numbered [1] [2] [3] badges (or an A1-H5 grid when <5 elements) are ov
         if ui_elements:
             ui_block = "\n".join(
                 f"[{el['id']}] {el['role']} \"{el['name']}\" ({el['x']}, {el['y']})"
-                for el in ui_elements[:40]
+                for el in ui_elements[:60]
             )
 
         plan_block = ""
@@ -1951,10 +2000,13 @@ Recent Action History (last 14 steps):
         last_exc: Optional[Exception] = None
         use_thinking = hasattr(genai.types, "ThinkingConfig")
 
+        mod_low = (self.model or "").lower()
+        gem_max_tokens = 4096 if any(t in mod_low for t in ("hydrogen", "reasoner", "thinking", "pro")) else 2048
+
         for attempt in range(max_retries + 1):
             config_kwargs: Dict[str, Any] = {
                 "temperature": 0.1,
-                "max_output_tokens": 8192,
+                "max_output_tokens": gem_max_tokens,
                 "response_mime_type": "application/json",
             }
             if use_thinking:
@@ -2128,12 +2180,15 @@ Recent Action History (last 14 steps):
         max_retries = 2
         last_exc: Optional[Exception] = None
 
+        mod_low = (self.model or "").lower()
+        anth_max_tokens = 4096 if any(t in mod_low for t in ("opus", "reason", "think")) else 2048
+
         for attempt in range(max_retries + 1):
             try:
                 stream = await asyncio.wait_for(
                     self.anthropic_client.messages.create(
                         model=self.model,
-                        max_tokens=4096,
+                        max_tokens=anth_max_tokens,
                         temperature=0.1,
                         messages=messages,
                         stream=True,
@@ -2183,7 +2238,7 @@ Recent Action History (last 14 steps):
         model_used = self.model
         retry_messages = list(messages)
 
-        for json_attempt in range(3):
+        for json_attempt in range(2):
             step_t0 = time.monotonic()
             try:
                 content, model_used = await self._call_provider_once(retry_messages)
@@ -2194,7 +2249,12 @@ Recent Action History (last 14 steps):
                 raise TimeoutError(err_txt) from t_exc
             except Exception as exc:
                 if _is_model_not_found_error(exc):
-                    live_models, _ = await fetch_live_models(self.provider, self.api_key)
+                    live_models, _ = await fetch_live_models(
+                        self.provider,
+                        self.api_key,
+                        base_url=self.base_url,
+                        account_id=self.account_id,
+                    )
                     resolved = _pick_best_fallback_model(self.model, live_models, self.provider)
                     if resolved and resolved != self.model:
                         old_model = self.model
@@ -2220,7 +2280,7 @@ Recent Action History (last 14 steps):
             data = _extract_json_object(content)
             if data is not None and data.get("action"):
                 break
-            if json_attempt < 2:
+            if json_attempt < 1:
                 reminder = "Your previous response was empty or invalid JSON. Return ONLY a single valid JSON object matching the schema."
                 if self.provider == LLMProvider.GEMINI:
                     retry_messages = retry_messages + [{"role": "user", "parts": [{"text": reminder}]}]
@@ -2229,8 +2289,9 @@ Recent Action History (last 14 steps):
 
         if data is None:
             return ActionStep(
-                thought="Failed to parse valid JSON action after retries. Waiting and retrying.",
+                thought="Failed to parse valid JSON action after retries.",
                 action=ActionType.WAIT,
+                stderr="invalid_json_no_sleep",
                 model_used=model_used,
             )
 
@@ -2338,25 +2399,13 @@ Recent Action History (last 14 steps):
         self._recent_signatures = []
         self._stuck_warning = ""
         self._prev_screenshot_b64 = None
+        self._last_screen_hash = ""
         self._last_ask_human_reason = ""
         self._ask_human_reject_count = 0
+        self._invalid_json_streak = 0
+        self._recovery_replans = 0
 
         try:
-            try:
-                init_shot = await self.get_screenshot()
-                init_llm_b64, _, _, _ = _compress_screenshot(init_shot["image_base64"])
-                initial_plan = await self._architect_plan(goal, init_llm_b64)
-                if initial_plan:
-                    self.plan = initial_plan
-                    if on_plan:
-                        await on_plan(self.plan)
-            except RuntimeError as plan_err:
-                self.status = "failed"
-                self.last_error = str(plan_err)
-                return {"status": "failed", "error": self.last_error, "steps": len(self.steps)}
-            except Exception:
-                pass
-
             while not self.stopped:
                 if self.paused and not self.stopped:
                     if not self.human_control and not self.waiting_for_human:
@@ -2370,6 +2419,8 @@ Recent Action History (last 14 steps):
                     return {"status": "stopped", "steps": len(self.steps)}
 
                 self.status = "running"
+                iter_t0 = time.monotonic()
+                capture_t0 = time.monotonic()
 
                 try:
                     screenshot_data, ui_elements = await asyncio.gather(
@@ -2386,14 +2437,18 @@ Recent Action History (last 14 steps):
                             self._latest_ui_elements[eid] = el
                             if eid.startswith("e") and eid[1:].isdigit():
                                 self._latest_ui_elements[eid[1:]] = el
-                    llm_b64, thumb_b64, screen_hash, curr_small_gray = _compress_screenshot(
-                        screenshot_data["image_base64"]
+                    llm_b64, thumb_b64, screen_hash, curr_small_gray = await asyncio.to_thread(
+                        _compress_screenshot,
+                        screenshot_data["image_base64"],
                     )
+                    self._last_screen_hash = screen_hash
                 except Exception as e:
                     self.status = "failed"
                     self.last_error = f"Screenshot failed: {e}"
                     return {"status": "failed", "error": self.last_error, "steps": len(self.steps)}
+                capture_ms = int((time.monotonic() - capture_t0) * 1000)
 
+                diff_t0 = time.monotonic()
                 perceptual_diff = _compute_perceptual_diff(self._prev_small_gray, curr_small_gray)
                 self._prev_small_gray = curr_small_gray
                 gui_actions = {
@@ -2409,15 +2464,53 @@ Recent Action History (last 14 steps):
                     self._unchanged_gui_streak += 1
                 else:
                     self._unchanged_gui_streak = 0
+                diff_ms = int((time.monotonic() - diff_t0) * 1000)
 
-                messages = self.build_prompt(llm_b64, ui_elements=ui_elements, max_images=2)
+                if (self._unchanged_gui_streak >= 2 or self._invalid_json_streak >= 2) and self._recovery_replans < 2:
+                    self._recovery_replans += 1
+                    try:
+                        recovery_plan = await self._architect_plan(goal, llm_b64)
+                        if recovery_plan:
+                            self.plan = recovery_plan
+                            if on_plan:
+                                await on_plan(self.plan)
+                    except Exception:
+                        pass
+
+                images_to_send = (
+                    2
+                    if self._prev_screenshot_b64 and (perceptual_diff < 0.02 or bool(self._stuck_warning))
+                    else 1
+                )
+                messages = self.build_prompt(llm_b64, ui_elements=ui_elements, max_images=images_to_send)
+                llm_t0 = time.monotonic()
                 try:
                     step = await self.call_llm(messages)
                 except (TimeoutError, asyncio.TimeoutError):
-                    retry_messages = self.build_prompt(llm_b64, ui_elements=ui_elements, max_images=1)
-                    step = await self.call_llm(retry_messages)
+                    if images_to_send >= 2:
+                        images_to_send = 1
+                        retry_messages = self.build_prompt(llm_b64, ui_elements=ui_elements, max_images=1)
+                        step = await self.call_llm(retry_messages)
+                    else:
+                        raise
+                llm_ms = int((time.monotonic() - llm_t0) * 1000)
                 self._prev_screenshot_b64 = llm_b64
                 step.screenshot_thumb = thumb_b64
+
+                if step.stderr == "invalid_json_no_sleep":
+                    self._invalid_json_streak += 1
+                    if self._invalid_json_streak <= 3:
+                        self._stuck_warning = "Your last response was not valid JSON. Return ONLY a single valid JSON object with an `action` field."
+                        print(
+                            f"[STEP] n={len(self.steps)} action=invalid_json capture_ms={capture_ms} diff_ms={diff_ms} "
+                            f"llm_ms={llm_ms} exec_ms=0 ckpt_ms=0 total_ms={int((time.monotonic() - iter_t0) * 1000)} images={images_to_send}",
+                            flush=True,
+                        )
+                        continue
+                    self.status = "failed"
+                    self.last_error = "Model repeatedly returned invalid JSON responses. Try another model in Settings."
+                    return {"status": "failed", "error": self.last_error, "steps": len(self.steps)}
+                self._invalid_json_streak = 0
 
                 if step.plan is not None:
                     self.plan = step.plan
@@ -2492,12 +2585,13 @@ Recent Action History (last 14 steps):
                         self._verified_files_once = True
                         check_cmd = " ".join(f'[ -f "{p}" ] || echo "{p}";' for p in requested_paths)
                         try:
-                            async with httpx.AsyncClient(timeout=10.0) as client:
-                                chk = await client.post(
-                                    f"{self.sandbox_url}/bash",
-                                    json={"command": check_cmd},
-                                )
-                                missing = [ln.strip() for ln in (chk.json().get("stdout") or "").splitlines() if ln.strip()]
+                            chk_client = self._get_http_client()
+                            chk = await chk_client.post(
+                                f"{self.sandbox_url}/bash",
+                                json={"command": check_cmd},
+                                timeout=10.0,
+                            )
+                            missing = [ln.strip() for ln in (chk.json().get("stdout") or "").splitlines() if ln.strip()]
                         except Exception:
                             missing = []
                         if missing:
@@ -2550,12 +2644,20 @@ Recent Action History (last 14 steps):
                         step.summary = final_answer
                         if on_step:
                             await on_step(step, step_index)
+                    print(
+                        f"[STEP] n={step_index} action=done capture_ms={capture_ms} diff_ms={diff_ms} "
+                        f"llm_ms={llm_ms} exec_ms=0 ckpt_ms=0 total_ms={int((time.monotonic() - iter_t0) * 1000)} images={images_to_send}",
+                        flush=True,
+                    )
                     return {
                         "status": "done",
                         "steps": len(self.steps),
                         "summary": self.final_summary,
                     }
 
+                exec_t0 = time.monotonic()
+                exec_ms = 0
+                ckpt_ms = 0
                 try:
                     if step.actions:
                         for sub in step.actions:
@@ -2596,13 +2698,17 @@ Recent Action History (last 14 steps):
                             step.stderr = sub_err
                         if on_step:
                             await on_step(step, step_index)
+                    exec_ms = int((time.monotonic() - exec_t0) * 1000)
+                    ckpt_t0 = time.monotonic()
                     if step.action in (ActionType.BASH, ActionType.WRITE_FILE, ActionType.PARALLEL_SUBTASKS) or (step_index % 3 == 0):
                         if await self._create_checkpoint(step_index, f"Step #{step_index}: {step.action.value}"):
                             step.has_checkpoint = True
+                    ckpt_ms = int((time.monotonic() - ckpt_t0) * 1000)
                     if step.action in (ActionType.BASH, ActionType.WRITE_FILE, ActionType.MCP_TOOL) or step.has_checkpoint:
                         if on_step:
                             await on_step(step, step_index)
                 except Exception as e:
+                    exec_ms = int((time.monotonic() - exec_t0) * 1000)
                     error_step = ActionStep(
                         thought=f"Action failed: {e}",
                         action=ActionType.WAIT,
@@ -2614,6 +2720,11 @@ Recent Action History (last 14 steps):
                     self._prune_old_step_thumbs(keep=30)
                     if on_step:
                         await on_step(error_step, len(self.steps))
+                print(
+                    f"[STEP] n={step_index} action={step.action.value} capture_ms={capture_ms} diff_ms={diff_ms} "
+                    f"llm_ms={llm_ms} exec_ms={exec_ms} ckpt_ms={ckpt_ms} total_ms={int((time.monotonic() - iter_t0) * 1000)} images={images_to_send}",
+                    flush=True,
+                )
 
                 if len(self.steps) - self._last_compressed_step >= 10:
                     window = self.steps[self._last_compressed_step : self._last_compressed_step + 10]
@@ -2647,6 +2758,7 @@ Recent Action History (last 14 steps):
                     pass
             return {"status": "failed", "error": self.last_error, "steps": len(self.steps)}
         finally:
+            await self._close_http_client()
             self.running = False
             self.paused = False
             self.waiting_for_human = False
@@ -2755,6 +2867,7 @@ Recent Action History (last 14 steps):
                     pass
             return {"status": "failed", "error": self.last_error, "steps": len(self.steps)}
         finally:
+            await self._close_http_client()
             self.running = False
             self.paused = False
             self.waiting_for_human = False
