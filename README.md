@@ -103,6 +103,8 @@ Copy `.env.example` to `.env`. At least one cloud provider key or local Ollama e
 
 \*Provide at least one cloud API key or a running Ollama endpoint.
 
+> **Tip:** Larger vision/reasoning models handle multi-step browser automation much more reliably. Smaller or free-tier models work well for simple tasks, but may retry, pause, or run slower on complex sites.
+
 ### Compose Runtime Overrides
 
 These optional environment variables are also wired in `docker-compose.yml`:

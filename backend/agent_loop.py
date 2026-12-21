@@ -645,6 +645,27 @@ def _is_transient_error(exc: Exception) -> bool:
     )
 
 
+def map_friendly_llm_error(raw: str) -> Optional[str]:
+    """Map common upstream LLM/API failures into plain-English user messages."""
+    lower = (raw or "").lower()
+    if any(t in lower for t in ("429", "rate_limit", "rate limit", "quota", "too many requests", "resource_exhausted")):
+        return (
+            "Your AI provider is temporarily rate-limiting requests on this model. "
+            "Wait a minute or switch to another model in Settings."
+        )
+    if any(t in lower for t in ("502", "503", "504", "overloaded", "capacity", "high demand", "unavailable")):
+        return (
+            "Your selected AI model is experiencing high demand right now. "
+            "Try again in a moment or switch to another provider."
+        )
+    if any(t in lower for t in ("context_length", "max_tokens", "maximum context", "too large", "token limit")):
+        return (
+            "This session got too long for the model's memory limit. "
+            "Start a new run or switch to a model with a larger context window."
+        )
+    return None
+
+
 def _format_llm_error(exc: Exception, model_name: str, provider_name: str = "") -> str:
     prov_prefix = f"{provider_name} " if provider_name else ""
     if _is_auth_error(exc):
@@ -713,14 +734,16 @@ async def test_provider_model(
         }
     except Exception as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
-        err_msg = _format_llm_error(exc, model, provider.value)
-        _log_llm_event(provider.value, model, "probe", elapsed_ms, "error", err_msg)
+        raw_err = _format_llm_error(exc, model, provider.value)
+        friendly = map_friendly_llm_error(raw_err)
+        _log_llm_event(provider.value, model, "probe", elapsed_ms, "error", raw_err)
         return {
             "ok": False,
             "provider": provider.value,
             "model": model,
             "elapsed_ms": elapsed_ms,
-            "error": err_msg,
+            "error": friendly or raw_err,
+            "raw_error": raw_err,
         }
 
 
@@ -1066,6 +1089,8 @@ class AgentLoop:
         self._recent_signatures: List[Tuple[str, str, str]] = []
         self._stuck_warning: str = ""
         self._prev_screenshot_b64: Optional[str] = None
+        self._last_ask_human_reason: str = ""
+        self._ask_human_reject_count: int = 0
         self._prev_small_gray: Optional[Image.Image] = None
         self._unchanged_gui_streak: int = 0
         self.episodic_memory: List[str] = []
@@ -1611,20 +1636,20 @@ Available actions:
 - wait: Wait 2 seconds for page/app load
 - parallel_subtasks: Run up to 3 independent headless sub-agents concurrently (ONLY when sub-tasks use bash/write_file and write to distinct files without touching Firefox GUI; set "subtasks": [{{"title": "...", "goal": "...", "output_file": "/workspace/..."}}])
 - mcp_tool: Call an external MCP server tool (set "mcp_server", "mcp_tool", "mcp_args")
-- ask_human: Pause for human intervention (REQUIRED for login, passwords, OTP, CAPTCHA, payments)
+- ask_human: Pause for human intervention STRICTLY for CAPTCHAs, 2FA/OTP, personal logins/passwords, payment confirmations, destructive actions, or explicit user approval. NEVER ask the user for pixel coordinates, CSS selectors, XPaths, or DOM element IDs. Write "requires_human_reason" in plain everyday language describing what to click or enter on screen.
 - done: Task completed; put the COMPLETE, self-contained final answer (all requested lists, extracted data, comparisons, and recommendations) directly in "summary". NEVER put placeholder text like "I will now complete the task"
 
 CRITICAL EXECUTION RULES:
 1. Hybrid Grounding & Fast Form Entry: When clicking a visible button, tab, or input listed in UI Elements, prefer `click_element` (`"element_id": "eN"`) over raw coordinate guessing. For form inputs, ALWAYS use `click_and_type` (with `"press_enter": true` on search/submit fields) and batch related setup into single `write_file` / `bash` steps so multi-field forms finish in 3-5 steps instead of 20+ turns.
 2. Scratchpad & Tab Hygiene: Store any extracted temporary email addresses, verification links, tokens, or credentials in `"scratchpad"` immediately so you never need to switch back and forth between tabs. Close unused Firefox tabs with `hotkey` `"ctrl+w"` to keep the browser responsive.
 3. Milestone Plan: Update the "plan" array as you complete milestones ("pending" -> "active" -> "done").
-3. ALWAYS use `write_file` when creating Python scripts, HTML dashboards, or Markdown reports—NEVER use `python3 -c` with multi-line strings. Relative paths default to `/workspace` (which is shown in the Files tab); when the user prompt requests a specific standalone script or file path (e.g., `/workspace/analyze_books.py`), write that exact file to `/workspace` using `write_file`.
-4. Anti-Redirect, HTTPS Fallback & Header Navigation: NEVER repeatedly call `open_url` on the same URL when an ad or redirect hijacks a click—use `hotkey` `"alt+Left"` (Browser Back) or `close_tab` (if an unwanted tab opened) to return immediately to the target site, then re-click the intended element. Check top header/category navigation links (`y < 225` in UI Elements) before concluding content isn't on a site. Always use `click_and_type` with `"press_enter": true` for search bars. After calling `open_url` with a `file://` URL, do NOT immediately send a partial `click_and_type` into the address bar unless the URL visibly failed to load. Whenever an `http://` domain fails, times out, or shows a hosting/cPanel placeholder page, immediately probe `https://<domain>` and `https://www.<domain>` (via `curl -sILk` or `open_url` with `https://`) to follow live domain redirects BEFORE searching local filesystems, `/etc/hosts`, or browser SQLite databases (unless the user explicitly refers to a local service). Do NOT inspect `/app/agent_daemon.py` or process environment variables during normal web/desktop tasks.
-5. When starting background servers in `bash`, ALWAYS detach them:
+4. ALWAYS use `write_file` when creating Python scripts, HTML dashboards, or Markdown reports—NEVER use `python3 -c` with multi-line strings. Relative paths default to `/workspace` (which is shown in the Files tab); when the user prompt requests a specific standalone script or file path (e.g., `/workspace/analyze_books.py`), write that exact file to `/workspace` using `write_file`.
+5. Anti-Redirect, HTTPS Fallback & Header Navigation: NEVER repeatedly call `open_url` on the same URL when an ad or redirect hijacks a click—use `hotkey` `"alt+Left"` (Browser Back) or `close_tab` (if an unwanted tab opened) to return immediately to the target site, then re-click the intended element. Check top header/category navigation links (`y < 225` in UI Elements) before concluding content isn't on a site. Always use `click_and_type` with `"press_enter": true` for search bars. After calling `open_url` with a `file://` URL, do NOT immediately send a partial `click_and_type` into the address bar unless the URL visibly failed to load. Whenever an `http://` domain fails, times out, or shows a hosting/cPanel placeholder page, immediately probe `https://<domain>` and `https://www.<domain>` (via `curl -sILk` or `open_url` with `https://`) to follow live domain redirects BEFORE searching local filesystems, `/etc/hosts`, or browser SQLite databases (unless the user explicitly refers to a local service). Do NOT inspect `/app/agent_daemon.py` or process environment variables during normal web/desktop tasks.
+6. When starting background servers in `bash`, ALWAYS detach them:
    `nohup python3 /workspace/app.py >/workspace/app.log 2>&1 </dev/null &`
-6. Inspect `exit_code`, `stdout`, and `stderr` after every `bash` step. If `exit_code != 0`, fix before proceeding.
-7. Before calling `done`, verify requested files exist (or local ports respond via `curl -sI http://localhost:PORT`), and put the COMPLETE, self-contained final answer (all requested lists, extracted data, comparisons, and recommendations) directly inside "summary". Never write placeholder text like "I will now complete the task".
-8. If you see a login screen, password field, OTP/2FA, CAPTCHA, or payment prompt, immediately return "action": "ask_human" with "requires_human_reason".
+7. Inspect `exit_code`, `stdout`, and `stderr` after every `bash` step. If `exit_code != 0`, fix before proceeding.
+8. Before calling `done`, verify requested files exist (or local ports respond via `curl -sI http://localhost:PORT`), and put the COMPLETE, self-contained final answer (all requested lists, extracted data, comparisons, and recommendations) directly inside "summary". Never write placeholder text like "I will now complete the task".
+9. When to use `ask_human`: Reserve `ask_human` strictly for login screens, password fields, OTP/2FA, CAPTCHAs, payment confirmations, destructive actions, or explicit user approval. NEVER ask the user for pixel coordinates, CSS selectors, XPaths, DOM element IDs, container paths, or raw JSON. For ordinary UI navigation or filtering (sidebars, accordions, dropdowns, off-screen items, popups, or ad overlays), first scroll, press `Escape` or close the overlay, inspect the fresh screenshot/UI elements, or click directly. When you genuinely need human help, write `requires_human_reason` in plain everyday language explaining what to click or complete on screen.
 
 Return ONLY valid JSON:
 {{
@@ -2209,6 +2234,8 @@ Recent Action History (last 14 steps):
         self._recent_signatures = []
         self._stuck_warning = ""
         self._prev_screenshot_b64 = None
+        self._last_ask_human_reason = ""
+        self._ask_human_reject_count = 0
 
         try:
             # Architect pass: initial milestone decomposition (strict timeout; fail fast on fatal errors)
@@ -2320,11 +2347,45 @@ Recent Action History (last 14 steps):
                     self._stuck_warning = ""
 
                 # Destructive bash guardrail -> require human approval
+                is_destructive_block = False
                 if step.action == ActionType.BASH and _is_destructive_bash(step.text):
                     step.action = ActionType.ASK_HUMAN
+                    is_destructive_block = True
                     step.requires_human_reason = (
                         f"Destructive bash command blocked pending approval: {step.text[:160]}"
                     )
+
+                # Guard against premature technical or back-to-back duplicate ask_human requests
+                if step.action == ActionType.ASK_HUMAN and not is_destructive_block:
+                    reason_text = (step.requires_human_reason or "").strip()
+                    norm_reason = " ".join(reason_text.lower().split())
+                    asks_technical_details = bool(
+                        re.search(
+                            r"\b(coordinates?|pixel(?:s|\s+coords?)?|x\s*,\s*y|css\s+selectors?|xpath|x-path|dom\s+(?:id|element|selector)|element[_\s-]?ids?|bounding\s+box)\b",
+                            reason_text,
+                            re.IGNORECASE,
+                        )
+                    )
+                    is_duplicate_ask = bool(norm_reason and norm_reason == self._last_ask_human_reason)
+                    if (asks_technical_details or is_duplicate_ask) and self._ask_human_reject_count < 2:
+                        self._ask_human_reject_count += 1
+                        if asks_technical_details:
+                            self._stuck_warning = (
+                                "Do NOT use `ask_human` to ask for coordinates, pixel locations, CSS selectors, XPaths, or element IDs. "
+                                "Recover autonomously: scroll to reveal off-screen filters/sections, press Escape or dismiss any popup/ad overlay, "
+                                "re-inspect the updated screenshot and UI elements, or click directly. Only use `ask_human` for login, 2FA/OTP, CAPTCHA, "
+                                "or payment steps, written in plain everyday language."
+                            )
+                        else:
+                            self._stuck_warning = (
+                                "You just paused with the exact same `ask_human` request. Do NOT repeat an identical pause; "
+                                "try scrolling, dismissing overlays, clicking directly, or explain specifically what the human must click/complete on screen."
+                            )
+                        continue
+                else:
+                    self._ask_human_reject_count = 0
+                    if step.action != ActionType.ASK_HUMAN:
+                        self._last_ask_human_reason = ""
 
                 if step.action == ActionType.DONE:
                     requested_paths = _extract_requested_paths(self.current_goal)
@@ -2356,6 +2417,7 @@ Recent Action History (last 14 steps):
 
                 # True blocking ask_human on asyncio.Event
                 if step.action == ActionType.ASK_HUMAN:
+                    self._last_ask_human_reason = " ".join((step.requires_human_reason or "").lower().split())
                     self.status = "awaiting_approval"
                     self.paused = True
                     self.waiting_for_human = True
@@ -2491,6 +2553,7 @@ Recent Action History (last 14 steps):
             self.running = False
             self.paused = False
             self.waiting_for_human = False
+            self.human_control = False
             self.stopped = True
             self._resume_event.set()
             self.end_time = time.time()
@@ -2599,6 +2662,7 @@ Recent Action History (last 14 steps):
             self.running = False
             self.paused = False
             self.waiting_for_human = False
+            self.human_control = False
             self.stopped = True
             self._resume_event.set()
             self.end_time = time.time()
@@ -2623,6 +2687,8 @@ Recent Action History (last 14 steps):
         self.paused = False
         self.waiting_for_human = False
         self.human_control = False
+        self._last_ask_human_reason = ""
+        self._ask_human_reject_count = 0
         self._resume_event.set()
         if self.running:
             self.status = "running"
@@ -2635,6 +2701,9 @@ Recent Action History (last 14 steps):
             self.steering_messages.append(message.strip())
         self.paused = False
         self.waiting_for_human = False
+        self.human_control = False
+        self._last_ask_human_reason = ""
+        self._ask_human_reject_count = 0
         self._resume_event.set()
         if self.running:
             self.status = "running"
@@ -2651,6 +2720,7 @@ Recent Action History (last 14 steps):
         self.stopped = True
         self.paused = False
         self.waiting_for_human = False
+        self.human_control = False
         self._resume_event.set()
         if self.running:
             self.status = "stopped"

@@ -537,26 +537,50 @@ const HISTORY_STORAGE_KEY = 'ai_vd_run_history_v2'
 function formatActionableError(rawError, providerName, modelName) {
   const raw = String(rawError || 'Unknown error').trim()
   const lower = raw.toLowerCase()
-  let summary = 'The agent run encountered an unexpected upstream error.'
-  let action = 'Review the error details or switch models/providers in Settings (⚙) and send a new message to retry.'
+  let summary = 'The agent run encountered an unexpected error from your AI provider.'
+  let action = 'Click In Terminal to inspect the raw error, or switch models in Settings (⚙) and send a new message to retry.'
 
   if (lower.includes('401') || lower.includes('invalid api key') || lower.includes('unauthorized') || lower.includes('api_key_invalid') || lower.includes('api key required')) {
     summary = 'Authentication failed: the API key is missing, expired, or invalid for this provider.'
     action = 'Open Settings (⚙), paste a valid API key for the selected provider, or switch to a provider configured in .env.'
-  } else if (lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('rate_limit')) {
-    summary = 'API quota or rate limit exceeded for this model.'
-    action = 'Switch to another model or provider in Settings (⚙), or wait for your quota window to reset.'
-  } else if (lower.includes('503') || lower.includes('unavailable') || lower.includes('high demand') || lower.includes('overloaded')) {
-    summary = 'The upstream model provider is temporarily overloaded (503 Service Unavailable).'
-    action = 'Retry in a few seconds or switch to another model in Settings (⚙).'
+  } else if (
+    lower.includes('429') ||
+    lower.includes('rate_limit') ||
+    lower.includes('rate limit') ||
+    lower.includes('quota') ||
+    lower.includes('too many requests') ||
+    lower.includes('resource_exhausted')
+  ) {
+    summary = 'Your AI provider is temporarily rate-limiting requests on this model. Wait a minute or switch to another model in Settings.'
+    action = ''
+  } else if (
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('504') ||
+    lower.includes('overloaded') ||
+    lower.includes('capacity') ||
+    lower.includes('high demand') ||
+    lower.includes('unavailable')
+  ) {
+    summary = 'Your selected AI model is experiencing high demand right now. Try again in a moment or switch to another provider.'
+    action = ''
+  } else if (
+    lower.includes('context_length') ||
+    lower.includes('max_tokens') ||
+    lower.includes('maximum context') ||
+    lower.includes('too large') ||
+    lower.includes('token limit')
+  ) {
+    summary = "This session got too long for the model's memory limit. Start a new run or switch to a model with a larger context window."
+    action = ''
   } else if (lower.includes('404') || lower.includes('not found') || lower.includes('does not exist')) {
-    summary = 'The selected model ID was not found or is not available on this provider.'
-    action = 'Open Settings (⚙) and choose a valid model from the dropdown or verify the Custom model slug.'
+    summary = 'The selected model was not found or is not available on this provider.'
+    action = 'Open Settings (⚙) and choose a valid model from the dropdown or verify the Custom model ID.'
   } else if (lower.includes('content must be a string') || lower.includes('does not support image') || lower.includes('400') || lower.includes('bad request') || lower.includes('invalid_request')) {
-    summary = 'The provider rejected the request payload (HTTP 400), often because a text-only model received an unsupported parameter or image.'
+    summary = 'This model rejected the request because it may not support images or one of the active settings.'
     action = 'Switch to a vision-capable model in Settings (⚙) or retry with a compatible model.'
   } else if (lower.includes('timeout') || lower.includes('stalled')) {
-    summary = 'The model stream stalled or exceeded the configured timeout.'
+    summary = 'The model took too long to respond and timed out.'
     action = 'Retry the request, increase Stall Timeout in Settings (⚙), or try a faster model.'
   } else if (lower.includes('screenshot failed') || lower.includes('sandbox')) {
     summary = 'Could not capture a frame from the sandbox desktop.'
@@ -572,37 +596,41 @@ function formatActionableError(rawError, providerName, modelName) {
   }
 }
 
-function ActionableErrorCard({ error, providerName, modelName, onOpenSettings, compact = false }) {
+function ActionableErrorCard({ error, providerName, modelName, onOpenSettings, onShowInTerminal, compact = false }) {
   const info = formatActionableError(error, providerName, modelName)
   return (
     <div className="rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs text-red-950 space-y-2">
       <div className="flex items-start justify-between gap-2">
-        <div className="space-y-0.5">
-          <div className="font-semibold text-red-900">{info.summary}</div>
+        <div className="space-y-0.5 min-w-0">
+          <div className="font-semibold text-red-900 leading-snug">{info.summary}</div>
           <div className="text-[11px] font-mono text-red-800/80">
             {info.provider} · {info.model}
           </div>
         </div>
-        {onOpenSettings && (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="shrink-0 px-2.5 py-1 rounded-lg bg-white hover:bg-red-100 border border-red-200 text-[11px] font-medium text-red-900 transition-colors"
-          >
-            Open Settings ⚙
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onShowInTerminal && (
+            <button
+              type="button"
+              onClick={() => onShowInTerminal(info.raw, info.provider, info.model)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-red-100 border border-red-200 text-[11px] font-mono text-red-900 transition-colors whitespace-nowrap"
+              title="Inspect raw error details in the Workbench Terminal"
+            >
+              In Terminal
+            </button>
+          )}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-red-100 border border-red-200 text-[11px] font-medium text-red-900 transition-colors whitespace-nowrap"
+            >
+              Open Settings ⚙
+            </button>
+          )}
+        </div>
       </div>
-      {!compact && (
-        <>
-          <p className="text-[11px] text-red-900 leading-relaxed m-0">{info.action}</p>
-          <details className="text-[10px] font-mono text-red-800/80">
-            <summary className="cursor-pointer hover:text-red-950">Raw detail</summary>
-            <div className="mt-1 p-2 rounded bg-white/80 border border-red-200/80 break-words whitespace-pre-wrap">
-              {info.raw}
-            </div>
-          </details>
-        </>
+      {!compact && info.action && (
+        <p className="text-[11px] text-red-900 leading-relaxed m-0">{info.action}</p>
       )}
     </div>
   )
@@ -1569,9 +1597,12 @@ function App() {
         break
       case 'status':
         setStatus(data.status)
-        if (data.status === 'running') setHumanRequest(null)
+        if (['running', 'idle', 'done', 'completed', 'stopped', 'failed', 'error'].includes(data.status)) {
+          setHumanRequest(null)
+        }
         if (['done', 'completed', 'stopped', 'failed', 'error'].includes(data.status)) {
           setStepsExpanded(false)
+          setHandoffNote('')
         }
         break
       case 'checkpoint_restored':
@@ -1596,6 +1627,7 @@ function App() {
         setFinalSummary(null)
         setLastError(null)
         setHumanRequest(null)
+        setHandoffNote('')
         setElapsedSeconds(0)
         setSavedMdPath('')
         setStatus('idle')
@@ -1611,6 +1643,7 @@ function App() {
         setFinalSummary(null)
         setLastError(null)
         setHumanRequest(null)
+        setHandoffNote('')
         setElapsedSeconds(0)
         setSavedMdPath('')
         setStatus('idle')
@@ -1625,6 +1658,8 @@ function App() {
             ? 'stopped'
             : 'failed'
         setStatus(nextStatus)
+        setHumanRequest(null)
+        setHandoffNote('')
         setStepsExpanded(false)
         if (typeof res.steps === 'number') setPersistedStepCount(res.steps)
         const finalText = (res.summary || data.summary || '').trim()
@@ -1950,7 +1985,7 @@ function App() {
       }
     } catch (err) {
       setLastError(err.message)
-      if (!['running', 'paused', 'human_control'].includes(status)) {
+      if (!['running', 'paused', 'human_control', 'awaiting_approval', 'stuck'].includes(status)) {
         setStatus('failed')
       }
     } finally {
@@ -2016,6 +2051,7 @@ function App() {
       await apiCall('/stop')
       setStatus('stopped')
       setHumanRequest(null)
+      setHandoffNote('')
     } catch (err) {
       setLastError(err.message)
     }
@@ -2039,6 +2075,7 @@ function App() {
       setSavedMdPath('')
       setLastError(null)
       setHumanRequest(null)
+      setHandoffNote('')
       setElapsedSeconds(0)
       setPreviewFile(null)
       setStatus('idle')
@@ -2065,6 +2102,7 @@ function App() {
       setFinalSummary(null)
       setLastError(null)
       setHumanRequest(null)
+      setHandoffNote('')
       setElapsedSeconds(0)
       setSavedMdPath('')
       setStatus('idle')
@@ -2080,6 +2118,7 @@ function App() {
     setActiveTab('studio')
     setLastError(null)
     setHumanRequest(null)
+    setHandoffNote('')
     setSavedMdPath('')
     if (item.sessionId) {
       try {
@@ -2476,6 +2515,24 @@ function App() {
     }
   }
 
+  const handleShowErrorInTerminal = (rawError, providerName, modelName) => {
+    setIsAgentPanelOpen(true)
+    setIsFullscreen(false)
+    setWorkbenchOpen(true)
+    setWorkbenchTab('terminal')
+    setTermLogs(prev => [
+      ...prev.slice(-49),
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        command: `llm-error --provider "${providerName || 'unknown'}" --model "${modelName || 'unknown'}"`,
+        exit_code: 1,
+        stdout: '',
+        stderr: String(rawError || 'Unknown upstream error')
+      }
+    ])
+    setTimeout(() => termEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 40)
+  }
+
   const openFileInEditor = async (filePath, fileName) => {
     setEditorLoading(true)
     setEditorStatusMsg('')
@@ -2684,30 +2741,39 @@ function App() {
   }
 
   if (backendHealth === 'offline') {
-    const quickstartCmds = [
-      'git clone https://github.com/tirthharshi-debug/Esper.git && cd Esper',
-      'cp .env.example .env',
-      'docker compose up -d'
-    ].join('\n')
+    const quickstartCmds = isLocalHost
+      ? [
+          'git clone https://github.com/tirthharshi-debug/Esper.git && cd Esper',
+          'cp .env.example .env',
+          'docker compose up -d'
+        ].join('\n')
+      : [
+          'git clone https://github.com/tirthharshi-debug/Esper.git && cd Esper',
+          'docker compose up -d'
+        ].join('\n')
     return (
       <div className="h-screen w-screen overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex items-center justify-center p-6">
         <div className="max-w-xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.08)] p-8 space-y-6">
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D95D39]/10 border border-[#D95D39]/30 px-3 py-1 text-[11px] font-mono font-semibold text-[#D95D39]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
-              Self-Hosted Runtime Required
+              {isLocalHost ? 'Self-Hosted Runtime Required' : 'Local Docker Setup'}
             </span>
             <h1 className="text-2xl font-bold tracking-tight text-[#1A1917]">
-              Local Docker Desktop Sandbox Not Detected
+              {isLocalHost ? 'Local Docker Desktop Sandbox Not Detected' : 'Run Esper Locally'}
             </h1>
             <p className="text-sm text-[#5C5953] leading-relaxed">
-              The live Ubuntu Xfce + Firefox virtual desktop runs inside a local Docker container on your machine rather than on a static public host. Start the stack locally to unlock the interactive workspace.
+              {isLocalHost
+                ? 'The live Ubuntu Xfce + Firefox virtual desktop runs inside a local Docker container on your machine rather than on a static public host. Start the stack locally to unlock the interactive workspace.'
+                : 'This site is the hosted overview for Esper. To launch the live Linux desktop sandbox, run it locally in Docker on your machine.'}
             </p>
           </div>
 
           <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10">
-              <span className="text-[11px] font-mono text-slate-400">bash · 3-step quickstart</span>
+              <span className="text-[11px] font-mono text-slate-400">
+                {isLocalHost ? 'bash · 3-step quickstart' : 'bash · 2-line setup'}
+              </span>
               <button
                 type="button"
                 onClick={async () => {
@@ -2730,13 +2796,24 @@ function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={checkBackendHealth}
-              className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
-            >
-              Retry Connection
-            </button>
+            {isLocalHost ? (
+              <button
+                type="button"
+                onClick={checkBackendHealth}
+                className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
+              >
+                Retry Connection
+              </button>
+            ) : (
+              <a
+                href="http://localhost:5173/#/workspace"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm"
+              >
+                Open Local Workspace (localhost:5173)
+              </a>
+            )}
             <button
               type="button"
               onClick={handleReturnHome}
@@ -2994,24 +3071,32 @@ function App() {
             </div>
 
             {status === 'human_control' && (
-              <div className="absolute bottom-3 inset-x-3 z-20 rounded-xl bg-[#1A1917]/95 border border-[#D95D39] p-2.5 flex flex-wrap items-center gap-2 shadow-xl backdrop-blur-md">
-                <input
-                  type="text"
-                  value={handoffNote}
-                  onChange={(e) => setHandoffNote(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleResume()
-                  }}
-                  placeholder="Optional handoff note (e.g. I solved the CAPTCHA / logged in)…"
-                  className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#D95D39]"
-                />
-                <button
-                  type="button"
-                  onClick={handleResume}
-                  className="px-3.5 py-1.5 rounded-lg bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                >
-                  Resume Agent →
-                </button>
+              <div className="absolute bottom-3 inset-x-3 z-20 rounded-xl bg-[#1A1917]/95 border border-[#D95D39] p-2.5 flex flex-col gap-2 shadow-xl backdrop-blur-md">
+                {humanRequest?.reason && (
+                  <p className="text-[11px] leading-snug text-amber-200/95 px-0.5">
+                    <span className="font-semibold text-amber-300">Task: </span>
+                    {humanRequest.reason}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={handoffNote}
+                    onChange={(e) => setHandoffNote(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleResume()
+                    }}
+                    placeholder="Optional handoff note (e.g. I solved the CAPTCHA / logged in)…"
+                    className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#D95D39]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleResume}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    Resume Agent →
+                  </button>
+                </div>
               </div>
             )}
             <iframe
@@ -3043,7 +3128,7 @@ function App() {
               </div>
             )}
 
-            {humanRequest && (
+            {humanRequest && status !== 'human_control' && (
               <div className="absolute inset-0 bg-[#1A1917]/60 flex items-center justify-center z-10 p-4">
                 <div className="bg-white rounded-2xl p-5 max-w-md w-full shadow-2xl border border-amber-300 space-y-3">
                   <div className="flex items-center gap-2">
@@ -3056,13 +3141,22 @@ function App() {
                       <strong>Reason:</strong> {humanRequest.reason}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleResume}
-                    className="w-full py-2.5 rounded-xl bg-[#1A1917] hover:bg-[#2E2D2A] text-white text-xs font-semibold transition-colors"
-                  >
-                    I've Completed This — Resume
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTakeControl}
+                      className="flex-1 py-2.5 rounded-xl border border-[#E4E2DD] bg-[#FAF9F6] hover:bg-[#F2EFE9] text-[#1A1917] text-xs font-semibold transition-colors"
+                    >
+                      Take Control
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResume}
+                      className="flex-[1.3] py-2.5 rounded-xl bg-[#1A1917] hover:bg-[#2E2D2A] text-white text-xs font-semibold transition-colors"
+                    >
+                      I've Completed This — Resume
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -3470,6 +3564,7 @@ function App() {
                                   providerName={currentProvider?.name || provider}
                                   modelName={activeModel || model}
                                   onOpenSettings={() => setSettingsOpen(true)}
+                                  onShowInTerminal={handleShowErrorInTerminal}
                                   compact
                                 />
                               )
@@ -3568,20 +3663,36 @@ function App() {
                       <ScratchpadBadge scratchpad={scratchpad} />
 
                       {(humanRequest || status === 'paused') && (
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-amber-950 space-y-2.5">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
-                            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                            <span>{humanRequest ? 'Human Action Required' : 'Execution Paused'}</span>
+                        <div className={`rounded-xl border p-3.5 space-y-2.5 ${
+                          status === 'human_control'
+                            ? 'border-[#D95D39]/40 bg-[#D95D39]/5 text-[#1A1917]'
+                            : 'border-amber-300 bg-amber-50 text-amber-950'
+                        }`}>
+                          <div className={`flex items-center gap-2 text-xs font-semibold ${
+                            status === 'human_control' ? 'text-[#B34323]' : 'text-amber-900'
+                          }`}>
+                            <span className={`h-2 w-2 rounded-full animate-pulse ${
+                              status === 'human_control' ? 'bg-[#D95D39]' : 'bg-amber-500'
+                            }`} />
+                            <span>
+                              {status === 'human_control'
+                                ? 'Human Driving'
+                                : humanRequest
+                                ? 'Human Action Required'
+                                : 'Execution Paused'}
+                            </span>
                           </div>
                           {humanRequest?.reason && (
-                            <p className="text-xs text-amber-900 leading-relaxed">{humanRequest.reason}</p>
+                            <p className={`text-xs leading-relaxed ${
+                              status === 'human_control' ? 'text-[#4A4843]' : 'text-amber-900'
+                            }`}>{humanRequest.reason}</p>
                           )}
                           <button
                             type="button"
                             onClick={handleResume}
                             className="w-full py-2 rounded-lg bg-[#1A1917] hover:bg-[#2E2D2A] text-white text-xs font-semibold transition-colors"
                           >
-                            I've Completed This — Resume
+                            {status === 'human_control' ? 'Resume Agent →' : "I've Completed This — Resume"}
                           </button>
                         </div>
                       )}
@@ -3702,6 +3813,7 @@ function App() {
                           providerName={currentProvider?.name || provider}
                           modelName={activeModel || model}
                           onOpenSettings={() => setSettingsOpen(true)}
+                          onShowInTerminal={handleShowErrorInTerminal}
                         />
                       )}
 
@@ -4434,6 +4546,10 @@ function App() {
                         />
                       </div>
                     )}
+
+                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E4E2DD] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#5C5953]">
+                      Tip: Larger vision/reasoning models handle multi-step browser automation much more reliably. Smaller or free-tier models work well for simple tasks, but may retry, pause, or run slower on complex sites.
+                    </div>
 
                     <div className="pt-4 border-t border-[#EAE8E2]">
                       <div className="flex items-center justify-between mb-1.5">
