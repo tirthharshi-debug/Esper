@@ -539,7 +539,7 @@ export default function HeroWorkspaceDemo() {
                         </div>
 
                         {/* 3-Tier Diagram Canvas */}
-                        <div className="flex items-center gap-3 sm:gap-5 px-4">
+                        <div className="flex items-center gap-1.5 sm:gap-5 px-1 sm:px-4">
                           {[
                             { name: 'Frontend', sub: 'React + Vite' },
                             { name: 'FastAPI', sub: 'Agent Loop' },
@@ -554,10 +554,10 @@ export default function HeroWorkspaceDemo() {
                                   borderColor: showExcalVerified ? '#16A34A' : '#1A1917'
                                 }}
                                 transition={{ duration: prefersReducedMotion ? 0 : 0.45, delay: i * 0.08 }}
-                                className="w-24 sm:w-28 rounded-lg border-[1.75px] bg-white px-2.5 py-3 text-center shadow-2xs"
+                                className="w-[78px] sm:w-28 rounded-lg border-[1.75px] bg-white px-1.5 sm:px-2.5 py-2 sm:py-3 text-center shadow-2xs"
                               >
-                                <div className="text-[11px] font-semibold text-[#1A1917]">{node.name}</div>
-                                <div className="text-[9px] font-mono text-[#6E6B64] mt-0.5">{node.sub}</div>
+                                <div className="text-[10px] sm:text-[11px] font-semibold text-[#1A1917]">{node.name}</div>
+                                <div className="text-[8px] sm:text-[9px] font-mono text-[#6E6B64] mt-0.5 truncate">{node.sub}</div>
                               </motion.div>
 
                               {i < 2 && (
@@ -570,7 +570,7 @@ export default function HeroWorkspaceDemo() {
                                   transition={{ duration: prefersReducedMotion ? 0 : 0.4 }}
                                   className="flex items-center text-[#1A1917] origin-left"
                                 >
-                                  <div className="w-5 sm:w-7 h-[1.5px] bg-[#1A1917]" />
+                                  <div className="w-2.5 sm:w-7 h-[1.5px] bg-[#1A1917]" />
                                   <span className="-ml-1 text-[11px] leading-none">›</span>
                                 </motion.div>
                               )}

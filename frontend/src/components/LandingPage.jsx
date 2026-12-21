@@ -8,7 +8,7 @@ import groqSvg from '@lobehub/icons-static-svg/icons/groq.svg?raw'
 import openrouterSvg from '@lobehub/icons-static-svg/icons/openrouter.svg?raw'
 import ollamaSvg from '@lobehub/icons-static-svg/icons/ollama.svg?raw'
 
-const GITHUB_REPO_URL = 'https://github.com/tirthharshi-debug/esper'
+const GITHUB_REPO_URL = 'https://github.com/tirthharshi-debug/Esper'
 const HERO_PHRASES = ['Linux desktop', 'Ubuntu sandbox', 'live browser']
 
 const MINI_OS_PRESETS = [
@@ -392,7 +392,7 @@ const QUICKSTART_STEPS = [
   {
     num: '01',
     title: 'Clone the repository',
-    code: `git clone https://github.com/tirthharshi-debug/esper.git\ncd esper`
+    code: `git clone https://github.com/tirthharshi-debug/Esper.git\ncd Esper`
   },
   {
     num: '02',
@@ -753,9 +753,9 @@ export default function LandingPage({ onLaunchWorkspace }) {
             <div className="max-w-3xl mx-auto text-center">
               <motion.h1
                 {...revealProps(0)}
-                className="font-sans font-medium tracking-[-0.04em] leading-[1.06] text-5xl md:text-6xl text-[#1A1917]"
+                className="font-sans font-medium tracking-[-0.04em] leading-[1.06] text-4xl sm:text-5xl md:text-6xl text-[#1A1917]"
               >
-                <span className="inline-flex items-baseline justify-center gap-[0.28em]">
+                <span className="inline-flex flex-wrap items-baseline justify-center gap-x-[0.26em] gap-y-0">
                   <motion.span layout transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: [0.22, 1, 0.36, 1] }}>
                     A real
                   </motion.span>

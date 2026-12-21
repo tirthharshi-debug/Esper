@@ -935,9 +935,7 @@ function App() {
   const [view, setView] = useState(() => {
     if (typeof window !== 'undefined') {
       const { isWs } = parseWorkspaceHash(window.location.hash)
-      if (isWs || sessionStorage.getItem('avd_active_view') === 'workspace') {
-        return 'workspace'
-      }
+      if (isWs) return 'workspace'
     }
     return 'landing'
   })
