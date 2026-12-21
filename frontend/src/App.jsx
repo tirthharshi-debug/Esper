@@ -2771,134 +2771,172 @@ function App() {
           'docker compose up -d'
         ].join('\n')
     return (
-      <div className="min-h-screen w-full overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex items-center justify-center py-6 px-4">
-        <div className="max-w-2xl w-full my-auto rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.08)] p-6 space-y-4">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D95D39]/10 border border-[#D95D39]/30 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-[#D95D39]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
-              {isLocalHost ? 'Self-Hosted Runtime Required' : 'Local Docker Setup'}
-            </span>
-            <h1 className="text-xl font-bold tracking-tight text-[#1A1917]">
-              {isLocalHost ? 'Local Docker Desktop Sandbox Not Detected' : 'Run Esper Locally'}
-            </h1>
-            <p className="text-[13px] text-[#5C5953] leading-snug">
-              {isLocalHost
-                ? 'The live Ubuntu Xfce + Firefox virtual desktop runs inside a local Docker container on your machine rather than on a static public host. Start the stack locally to unlock the interactive workspace.'
-                : 'This site is the hosted overview for Esper. To launch the live Linux desktop sandbox, run it locally in Docker on your machine.'}
-            </p>
-            {!isLocalHost && (
-              <p className="text-[11px] font-mono text-[#6E6B64] pt-0.5 m-0">
-                Requires: Docker Desktop (or Docker Engine + Compose) · Git
-              </p>
-            )}
+      <div className="min-h-screen w-full overflow-y-auto bg-[#F5F4F0] text-[#1A1917] flex flex-col">
+        <div className="w-full max-w-2xl mx-auto px-4 pt-6 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleReturnHome}
+            className="text-xs font-medium text-[#6E6B64] hover:text-[#1A1917] transition-colors"
+          >
+            ← Back to Esper
+          </button>
+          <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-tight text-[#1A1917]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
+            Esper
           </div>
+        </div>
 
-          <div className="space-y-2">
-            {!isLocalHost && (
-              <div className="text-xs font-medium text-[#1A1917]">
-                1. Clone the repo &amp; start containers
-              </div>
-            )}
-
-            <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
-              <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10">
-                <span className="text-[11px] font-mono text-slate-400">
-                  {isLocalHost ? 'bash · 3-step quickstart' : 'bash · 2-line setup'}
-                </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(quickstartCmds)
-                      setCopiedQuickstart(true)
-                      setTimeout(() => setCopiedQuickstart(false), 1800)
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="px-2.5 py-0.5 rounded-md bg-white/10 hover:bg-[#D95D39] text-[11px] font-medium text-white transition-colors"
-                >
-                  {copiedQuickstart ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <pre className="m-0 px-3.5 py-3 font-mono text-xs text-slate-200 leading-snug whitespace-pre-wrap break-all">
-                {quickstartCmds}
-              </pre>
+        <div className="flex-1 flex items-center justify-center py-8 px-4">
+          <div className="max-w-2xl w-full rounded-3xl bg-white border border-[#E4E2DD] shadow-[0_12px_40px_rgba(26,25,23,0.06)] p-7 space-y-5">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F4F0] border border-[#E4E2DD] px-2.5 py-0.5 text-[11px] font-mono font-medium text-[#5C5953]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#D95D39]" />
+                {isLocalHost ? 'Self-Hosted Runtime Required' : 'Local Docker Setup'}
+              </span>
+              <h1 className="text-2xl font-bold tracking-tight text-[#1A1917] pt-0.5">
+                {isLocalHost ? 'Local Docker Desktop Sandbox Not Detected' : 'Run Esper Locally'}
+              </h1>
+              <p className="text-[13px] text-[#5C5953] leading-relaxed">
+                {isLocalHost
+                  ? 'The live Ubuntu Xfce + Firefox virtual desktop runs inside a local Docker container on your machine rather than on a static public host. Start the stack locally to unlock the interactive workspace.'
+                  : 'This site is the hosted overview for Esper. To launch the live Linux desktop sandbox, run it locally in Docker on your machine.'}
+              </p>
+              {!isLocalHost && (
+                <p className="text-[11px] font-mono text-[#78746C] pt-1 m-0">
+                  Requires: Docker Desktop (or Docker Engine + Compose) · Git
+                </p>
+              )}
             </div>
 
-            {!isLocalHost && (
-              <div className="space-y-1 text-xs text-[#4A4843] leading-snug pt-0.5">
-                <p className="m-0">
-                  <span className="font-medium text-[#1A1917]">2.</span> Wait ~30s for the sandbox, backend, and frontend containers to start.
-                </p>
-                <p className="m-0">
-                  <span className="font-medium text-[#1A1917]">3.</span> Open <code className="font-mono text-[11px] bg-[#F5F4F0] border border-[#E4E2DD] rounded px-1 py-0.5 text-[#1A1917]">localhost:5173/#/workspace</code> and add your API key in Settings (Gemini, OpenAI, Anthropic, Cloudflare Workers AI, OpenRouter, Groq, Ollama, or Custom).
-                </p>
+            {isLocalHost ? (
+              <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
+                <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10">
+                  <span className="text-[11px] font-mono text-slate-400">bash · 3-step quickstart</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(quickstartCmds)
+                        setCopiedQuickstart(true)
+                        setTimeout(() => setCopiedQuickstart(false), 1800)
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="px-2.5 py-0.5 rounded-md bg-white/10 hover:bg-[#D95D39] text-[11px] font-medium text-white transition-colors"
+                  >
+                    {copiedQuickstart ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre className="m-0 px-3.5 py-3 font-mono text-xs text-slate-200 leading-snug whitespace-pre-wrap break-all">
+                  {quickstartCmds}
+                </pre>
+              </div>
+            ) : (
+              <div className="relative space-y-4 pl-8 before:content-[''] before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-[#E4E2DD]">
+                <div className="relative space-y-2">
+                  <span className="absolute -left-8 top-0 h-6 w-6 rounded-full bg-[#F5F4F0] border border-[#DCD9D2] text-[11px] font-mono font-semibold text-[#1A1917] flex items-center justify-center">
+                    1
+                  </span>
+                  <div className="text-[13px] leading-snug pt-0.5">
+                    <span className="font-semibold text-[#1A1917]">Clone &amp; start</span>
+                    <span className="text-[#6E6B64]"> — pull the repository and bring up the Docker stack.</span>
+                  </div>
+                  <div className="rounded-2xl bg-[#181A1F] border border-[#2C2E36] overflow-hidden">
+                    <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-white/10">
+                      <span className="text-[11px] font-mono text-slate-400">bash</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(quickstartCmds)
+                            setCopiedQuickstart(true)
+                            setTimeout(() => setCopiedQuickstart(false), 1800)
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="px-2.5 py-0.5 rounded-md bg-white/10 hover:bg-[#D95D39] text-[11px] font-medium text-white transition-colors"
+                      >
+                        {copiedQuickstart ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <pre className="m-0 px-3.5 py-2.5 font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-all">
+                      {quickstartCmds}
+                    </pre>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <span className="absolute -left-8 top-0 h-6 w-6 rounded-full bg-[#F5F4F0] border border-[#DCD9D2] text-[11px] font-mono font-semibold text-[#1A1917] flex items-center justify-center">
+                    2
+                  </span>
+                  <p className="m-0 text-[13px] leading-snug pt-0.5">
+                    <span className="font-semibold text-[#1A1917]">Wait ~30s</span>
+                    <span className="text-[#6E6B64]"> — sandbox, backend, and frontend containers spin up.</span>
+                  </p>
+                </div>
+
+                <div className="relative">
+                  <span className="absolute -left-8 top-0 h-6 w-6 rounded-full bg-[#F5F4F0] border border-[#DCD9D2] text-[11px] font-mono font-semibold text-[#1A1917] flex items-center justify-center">
+                    3
+                  </span>
+                  <p className="m-0 text-[13px] leading-snug pt-0.5">
+                    <span className="font-semibold text-[#1A1917]">Launch &amp; configure</span>
+                    <span className="text-[#6E6B64]"> — open </span>
+                    <code className="font-mono text-[11.5px] bg-[#F5F4F0] border border-[#E4E2DD] rounded px-1.5 py-0.5 text-[#1A1917]">localhost:5173/#/workspace</code>
+                    <span className="text-[#6E6B64]"> and add any supported API key in Settings.</span>
+                  </p>
+                </div>
               </div>
             )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-0.5">
-            {isLocalHost ? (
-              <>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {isLocalHost ? (
                 <button
                   type="button"
                   onClick={checkBackendHealth}
-                  className="px-4 py-2 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
+                  className="px-4 py-2.5 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
                 >
                   Retry Connection
                 </button>
-                <button
-                  type="button"
-                  onClick={handleReturnHome}
-                  className="ml-auto text-xs font-medium text-[#6E6B64] hover:text-[#1A1917] transition-colors px-1 py-1 whitespace-nowrap"
-                >
-                  ← Back to Landing Page
-                </button>
-              </>
-            ) : (
-              <>
+              ) : (
+                <>
+                  <a
+                    href="https://github.com/tirthharshi-debug/Esper"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-[#1A1917] hover:bg-[#D95D39] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
+                  >
+                    View on GitHub
+                  </a>
+                  <a
+                    href="http://localhost:5173/#/workspace"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-[#FAF9F6] border border-[#DCD9D2] text-[#1A1917] text-xs font-medium transition-colors whitespace-nowrap"
+                  >
+                    Open Local Workspace (localhost:5173)
+                  </a>
+                </>
+              )}
+            </div>
+
+            {!isLocalHost && (
+              <p className="text-[11px] text-[#6E6B64] leading-snug pt-3 border-t border-[#EAE8E2] m-0">
+                <code className="font-mono text-[#4A4843]">.env</code> setup is optional — API keys can also be pasted directly in Settings. See the{' '}
                 <a
-                  href="http://localhost:5173/#/workspace"
+                  href="https://github.com/tirthharshi-debug/Esper#readme"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 rounded-xl bg-[#D95D39] hover:bg-[#C24E2C] text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
+                  className="underline decoration-[#D95D39]/50 hover:text-[#1A1917] transition-colors"
                 >
-                  Open Local Workspace (localhost:5173)
-                </a>
-                <a
-                  href="https://github.com/tirthharshi-debug/Esper"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 rounded-xl bg-[#FAF9F6] hover:bg-[#EBE9E3] border border-[#DCD9D2] text-[#1A1917] text-xs font-medium transition-colors whitespace-nowrap"
-                >
-                  View on GitHub
-                </a>
-                <button
-                  type="button"
-                  onClick={handleReturnHome}
-                  className="ml-auto text-xs font-medium text-[#6E6B64] hover:text-[#1A1917] transition-colors px-1 py-1 whitespace-nowrap"
-                >
-                  ← Back to Landing Page
-                </button>
-              </>
+                  README
+                </a>{' '}
+                for full configuration details.
+              </p>
             )}
           </div>
-
-          {!isLocalHost && (
-            <p className="text-[11px] text-[#6E6B64] leading-snug pt-2.5 border-t border-[#EAE8E2] m-0">
-              <code className="font-mono text-[#4A4843]">.env</code> setup is optional — API keys can also be pasted directly in Settings. See the{' '}
-              <a
-                href="https://github.com/tirthharshi-debug/Esper#readme"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline decoration-[#D95D39]/50 hover:text-[#1A1917] transition-colors"
-              >
-                README
-              </a>{' '}
-              for full configuration details.
-            </p>
-          )}
         </div>
       </div>
     )
