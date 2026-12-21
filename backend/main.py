@@ -78,6 +78,7 @@ class StartRequest(BaseModel):
     model: str = DEFAULT_MODEL_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
     llm_timeout: Optional[float] = None
 
 
@@ -87,6 +88,7 @@ class ChatRequest(BaseModel):
     model: str = DEFAULT_MODEL_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
     llm_timeout: Optional[float] = None
 
 
@@ -94,6 +96,7 @@ class ProviderModelsRequest(BaseModel):
     provider: str = DEFAULT_PROVIDER_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
 
 
 class SteerRequest(BaseModel):
@@ -110,6 +113,7 @@ class SaveSkillRequest(BaseModel):
     model: str = DEFAULT_MODEL_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
 
 
 class SkillDocUpdateRequest(BaseModel):
@@ -147,6 +151,7 @@ class RunSkillRequest(BaseModel):
     model: str = DEFAULT_MODEL_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
     llm_timeout: Optional[float] = None
 
 
@@ -156,6 +161,7 @@ class WebhookRunRequest(BaseModel):
     model: str = DEFAULT_MODEL_ID
     api_key: str = ""
     base_url: str = ""
+    account_id: str = ""
     wait_for_completion: bool = True
 
 
@@ -715,7 +721,9 @@ def _is_real_api_key(val: Optional[str]) -> bool:
     return True
 
 
-def _resolve_base_url(provider: LLMProvider, base_url: str = "") -> str:
+def _resolve_base_url(provider: LLMProvider, base_url: str = "", account_id: str = "") -> str:
+    if provider == LLMProvider.CLOUDFLARE:
+        return get_openai_compat_base_url(provider, custom_base_url=base_url, account_id=account_id) or ""
     if provider == LLMProvider.CUSTOM:
         return (base_url or os.environ.get("CUSTOM_BASE_URL", "")).strip().rstrip("/")
     return ""
@@ -778,6 +786,10 @@ async def provider_env_status():
         except Exception:
             ollama_ready = False
 
+    cloudflare_ready = (
+        _is_real_api_key(os.environ.get("CLOUDFLARE_API_KEY"))
+        and bool(os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip())
+    )
     custom_base = os.environ.get("CUSTOM_BASE_URL", "").strip()
     custom_ready = bool(custom_base and custom_base.startswith(("http://", "https://")))
 
@@ -787,6 +799,7 @@ async def provider_env_status():
         "anthropic": _is_real_api_key(os.environ.get("ANTHROPIC_API_KEY")),
         "openrouter": _is_real_api_key(os.environ.get("OPENROUTER_API_KEY")),
         "groq": _is_real_api_key(os.environ.get("GROQ_API_KEY")),
+        "cloudflare": cloudflare_ready,
         "ollama": ollama_ready,
         "custom": custom_ready,
     }
@@ -797,6 +810,7 @@ class ModelTestRequest(BaseModel):
     model: str = ""
     api_key: Optional[str] = None
     base_url: str = ""
+    account_id: str = ""
 
 
 @app.post("/api/providers/models")
@@ -806,9 +820,18 @@ async def list_provider_models(request: ProviderModelsRequest):
         request.api_key,
         allow_missing=True,
     )
-    resolved_base = _resolve_base_url(provider, request.base_url)
+    resolved_base = _resolve_base_url(provider, request.base_url, request.account_id)
     defaults = list(PROVIDER_DEFAULT_MODELS.get(provider, []))
     catalog = get_curated_catalog(provider).get(provider.value, [])
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        return {
+            "provider": provider.value,
+            "models": defaults,
+            "model_catalog": catalog,
+            "live": False,
+            "key_source": key_source,
+            "error": "Cloudflare Account ID is required.",
+        }
     if provider == LLMProvider.CUSTOM and not resolved_base:
         return {
             "provider": provider.value,
@@ -827,7 +850,12 @@ async def list_provider_models(request: ProviderModelsRequest):
             "key_source": "missing",
             "error": None,
         }
-    live_models, err = await fetch_live_models(provider, resolved_key, base_url=resolved_base)
+    live_models, err = await fetch_live_models(
+        provider,
+        resolved_key,
+        base_url=resolved_base,
+        account_id=request.account_id,
+    )
     if live_models:
         return {
             "provider": provider.value,
@@ -854,9 +882,16 @@ async def test_model_preflight(request: ModelTestRequest):
         request.api_key or "",
         allow_missing=True,
     )
-    resolved_base = _resolve_base_url(provider, request.base_url)
+    resolved_base = _resolve_base_url(provider, request.base_url, request.account_id)
     defaults = PROVIDER_DEFAULT_MODELS.get(provider, [])
     target_model = (request.model or "").strip() or (defaults[0] if defaults else "")
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        return {
+            "ok": False,
+            "provider": provider.value,
+            "model": target_model,
+            "error": "Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.",
+        }
     if provider == LLMProvider.CUSTOM and not resolved_base:
         return {
             "ok": False,
@@ -878,7 +913,14 @@ async def test_model_preflight(request: ModelTestRequest):
             "model": target_model,
             "error": f"Missing API key for {provider.value}.",
         }
-    return await test_provider_model(provider, target_model, resolved_key, llm_timeout=15.0, base_url=resolved_base)
+    return await test_provider_model(
+        provider,
+        target_model,
+        resolved_key,
+        llm_timeout=15.0,
+        base_url=resolved_base,
+        account_id=request.account_id,
+    )
 
 
 async def _fetch_sandbox_files() -> List[Dict[str, Any]]:
@@ -975,6 +1017,7 @@ def _launch_agent_task(
     llm_timeout: Optional[float] = None,
     workspace_files: Optional[List[Dict[str, Any]]] = None,
     base_url: str = "",
+    account_id: str = "",
 ):
     global agent, active_agent_task, last_active_provider, last_active_model
     last_active_provider = provider.value
@@ -996,6 +1039,7 @@ def _launch_agent_task(
         workspace_files=workspace_files,
         mcp_servers=_load_mcp_servers(enabled_only=True),
         base_url=base_url,
+        account_id=account_id,
     )
     my_session_id = active_session_id
     on_step, on_plan, on_human_request = _make_callbacks()
@@ -1152,7 +1196,12 @@ async def chat_endpoint(request: ChatRequest):
         return {"mode": "steer", "reply": reply}
 
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
-    resolved_base = _resolve_base_url(provider, request.base_url)
+    resolved_base = _resolve_base_url(provider, request.base_url, request.account_id)
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        raise HTTPException(
+            status_code=400,
+            detail="Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.",
+        )
     if provider == LLMProvider.CUSTOM and not resolved_base:
         raise HTTPException(status_code=400, detail="Base URL is required for Custom (OpenAI-Compatible) providers.")
     if not (request.model or "").strip():
@@ -1171,6 +1220,7 @@ async def chat_endpoint(request: ChatRequest):
             last_run_summary=last_summary,
             llm_timeout=request.llm_timeout,
             base_url=resolved_base,
+            account_id=request.account_id,
         )
     except HTTPException:
         raise
@@ -1214,7 +1264,7 @@ async def chat_endpoint(request: ChatRequest):
     ack = classification.get("reply") or "Starting desktop execution now."
     await _append_chat("assistant", ack)
     async with agent_lock:
-        _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files, base_url=resolved_base)
+        _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files, base_url=resolved_base, account_id=request.account_id)
     session_history.append({"role": "user", "content": message})
     return {"mode": "agent", "reply": ack, "goal": message, "resolved_model": active_model, "session_id": active_session_id}
 
@@ -1237,7 +1287,12 @@ async def start_agent(request: StartRequest):
 async def webhook_run(request: WebhookRunRequest):
     global agent, active_agent_task
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
-    resolved_base = _resolve_base_url(provider, request.base_url)
+    resolved_base = _resolve_base_url(provider, request.base_url, request.account_id)
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        raise HTTPException(
+            status_code=400,
+            detail="Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.",
+        )
     sandbox_url = os.environ.get("SANDBOX_URL", "http://localhost:8000")
     on_step, on_plan, on_human_request = _make_callbacks()
 
@@ -1250,6 +1305,7 @@ async def webhook_run(request: WebhookRunRequest):
             model=request.model,
             api_key=api_key,
             base_url=resolved_base,
+            account_id=request.account_id,
         )
         agent = local_agent
         if not request.wait_for_completion:
@@ -1594,7 +1650,12 @@ async def run_skill(name: str, request: RunSkillRequest):
         raise HTTPException(status_code=404, detail=f"Skill '{name}' not found")
 
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
-    resolved_base = _resolve_base_url(provider, request.base_url)
+    resolved_base = _resolve_base_url(provider, request.base_url, request.account_id)
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        raise HTTPException(
+            status_code=400,
+            detail="Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.",
+        )
     last_active_provider = provider.value
     last_active_model = request.model
     _save_preferences(provider.value, request.model)
@@ -1613,6 +1674,7 @@ async def run_skill(name: str, request: RunSkillRequest):
         llm_timeout=request.llm_timeout,
         session_history=list(session_history),
         base_url=resolved_base,
+        account_id=request.account_id,
         workspace_files=workspace_files,
         mcp_servers=_load_mcp_servers(enabled_only=True),
     )

@@ -60,6 +60,16 @@ const PROVIDERS = [
     ]
   },
   {
+    id: 'cloudflare',
+    name: 'Cloudflare Workers AI',
+    defaultModel: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    requiresKey: true,
+    requiresBaseUrl: false,
+    models: [
+      '@cf/meta/llama-4-scout-17b-16e-instruct'
+    ]
+  },
+  {
     id: 'ollama',
     name: 'Ollama (Local)',
     defaultModel: 'qwen2.5-vl',
@@ -963,6 +973,13 @@ function App() {
       return ''
     }
   })
+  const [cloudflareAccountId, setCloudflareAccountId] = useState(() => {
+    try {
+      return localStorage.getItem('ai_vd_cloudflare_account_id') || ''
+    } catch {
+      return ''
+    }
+  })
   const [activeModel, setActiveModel] = useState(() => {
     try {
       const savedProv = localStorage.getItem('ai_vd_active_provider') || localStorage.getItem('ai_vd_provider') || 'gemini'
@@ -1204,7 +1221,8 @@ function App() {
           provider,
           model: model,
           api_key: apiKey || '',
-          base_url: provider === 'custom' ? customBaseUrl.trim() : ''
+          base_url: provider === 'custom' ? customBaseUrl.trim() : '',
+          account_id: provider === 'cloudflare' ? cloudflareAccountId.trim() : ''
         })
       })
       const data = await res.json()
@@ -1216,7 +1234,7 @@ function App() {
     }
   }
 
-  const fetchLiveModelsForProvider = useCallback(async (prov, keyOverride, baseUrlOverride = '') => {
+  const fetchLiveModelsForProvider = useCallback(async (prov, keyOverride, baseUrlOverride = '', accountIdOverride = '') => {
     const seq = ++modelFetchSeqRef.current
     setModelsLoading(true)
     try {
@@ -1226,7 +1244,8 @@ function App() {
         body: JSON.stringify({
           provider: prov,
           api_key: keyOverride || '',
-          base_url: prov === 'custom' ? (baseUrlOverride || '').trim() : ''
+          base_url: prov === 'custom' ? (baseUrlOverride || '').trim() : '',
+          account_id: prov === 'cloudflare' ? (accountIdOverride || '').trim() : ''
         })
       })
       if (!res.ok || seq !== modelFetchSeqRef.current) return
@@ -1264,7 +1283,7 @@ function App() {
 
   useEffect(() => {
     setModelTestResult(null)
-  }, [provider, model, apiKey, customBaseUrl])
+  }, [provider, model, apiKey, customBaseUrl, cloudflareAccountId])
 
   const isLocalHost =
     typeof window !== 'undefined' &&
@@ -1312,7 +1331,7 @@ function App() {
     }
 
     if (isLocalHost && view === 'workspace') {
-      fetchLiveModelsForProvider(provider, savedKey, customBaseUrl)
+      fetchLiveModelsForProvider(provider, savedKey, customBaseUrl, cloudflareAccountId)
     }
   }, [provider, providerCatalog, fetchLiveModelsForProvider, isLocalHost, view])
 
@@ -1321,10 +1340,10 @@ function App() {
     const trimmed = apiKey.trim()
     if (trimmed !== '' && !isRealUiKey(trimmed)) return
     const t = setTimeout(() => {
-      fetchLiveModelsForProvider(provider, apiKey, customBaseUrl)
+      fetchLiveModelsForProvider(provider, apiKey, customBaseUrl, cloudflareAccountId)
     }, 550)
     return () => clearTimeout(t)
-  }, [apiKey, customBaseUrl, provider, fetchLiveModelsForProvider, isLocalHost, view])
+  }, [apiKey, customBaseUrl, cloudflareAccountId, provider, fetchLiveModelsForProvider, isLocalHost, view])
 
   const handleApiKeyChange = (value) => {
     setApiKey(value)
@@ -1334,6 +1353,11 @@ function App() {
   const handleCustomBaseUrlChange = (value) => {
     setCustomBaseUrl(value)
     localStorage.setItem('ai_vd_custom_base_url', value)
+  }
+
+  const handleCloudflareAccountIdChange = (value) => {
+    setCloudflareAccountId(value)
+    localStorage.setItem('ai_vd_cloudflare_account_id', value)
   }
 
   const handleProviderChange = (nextProvider) => {
@@ -1949,6 +1973,7 @@ function App() {
         model,
         api_key: apiKey,
         base_url: provider === 'custom' ? customBaseUrl.trim() : '',
+        account_id: provider === 'cloudflare' ? cloudflareAccountId.trim() : '',
         llm_timeout: Number(llmTimeout) || 60
       })
       if (res.session_id) activeSessionIdRef.current = res.session_id
@@ -2300,7 +2325,8 @@ function App() {
         provider,
         model,
         api_key: apiKey,
-        base_url: provider === 'custom' ? customBaseUrl.trim() : ''
+        base_url: provider === 'custom' ? customBaseUrl.trim() : '',
+        account_id: provider === 'cloudflare' ? cloudflareAccountId.trim() : ''
       })
       setSkillNameInput('')
       await fetchSkills()
@@ -2389,6 +2415,7 @@ function App() {
         model,
         api_key: apiKey,
         base_url: provider === 'custom' ? customBaseUrl.trim() : '',
+        account_id: provider === 'cloudflare' ? cloudflareAccountId.trim() : '',
         llm_timeout: Number(llmTimeout) || 60
       })
     } catch (err) {
@@ -4463,7 +4490,7 @@ function App() {
                             <button
                               type="button"
                               disabled={isActive || modelsLoading}
-                              onClick={() => fetchLiveModelsForProvider(provider, apiKey, customBaseUrl)}
+                              onClick={() => fetchLiveModelsForProvider(provider, apiKey, customBaseUrl, cloudflareAccountId)}
                               className="text-[11px] font-mono text-[#6E6B64] hover:text-[#D95D39] disabled:opacity-50"
                               title="Refresh live models accessible to the active API key"
                             >
@@ -4505,6 +4532,27 @@ function App() {
                       </div>
                     </div>
 
+                    {provider === 'cloudflare' && (
+                      <div className="space-y-1.5">
+                        <label htmlFor="cfg-cloudflare-account-id" className="block text-xs font-medium text-[#4A4843]">
+                          Account ID
+                        </label>
+                        <input
+                          id="cfg-cloudflare-account-id"
+                          name="cloudflareAccountId"
+                          type="text"
+                          value={cloudflareAccountId}
+                          disabled={isActive}
+                          onChange={(e) => handleCloudflareAccountIdChange(e.target.value)}
+                          placeholder="e.g. a1b2c3d4e5f6... (or set CLOUDFLARE_ACCOUNT_ID in .env)"
+                          className="w-full px-3 py-2 border border-[#DCD9D2] rounded-lg text-xs font-mono bg-white text-[#1A1917] placeholder:text-[#8C887F] focus:outline-none focus:border-[#1A1917]"
+                        />
+                        <p className="text-[11px] leading-relaxed text-[#6E6B64] m-0">
+                          Esper builds the Workers AI endpoint URL automatically from your Account ID.
+                        </p>
+                      </div>
+                    )}
+
                     {provider === 'custom' && (
                       <div className="space-y-2">
                         <label htmlFor="cfg-custom-base-url" className="block text-xs font-medium text-[#4A4843]">
@@ -4517,12 +4565,9 @@ function App() {
                           value={customBaseUrl}
                           disabled={isActive}
                           onChange={(e) => handleCustomBaseUrlChange(e.target.value)}
-                          placeholder="https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+                          placeholder="https://your-endpoint.example.com/v1"
                           className="w-full px-3 py-2 border border-[#DCD9D2] rounded-lg text-xs font-mono bg-white text-[#1A1917] placeholder:text-[#8C887F] focus:outline-none focus:border-[#1A1917]"
                         />
-                        <p className="text-[11px] leading-relaxed text-[#6E6B64] m-0">
-                          Cloudflare Workers AI example: Base URL <code className="font-mono text-[#1A1917]">https://api.cloudflare.com/client/v4/accounts/&#123;account_id&#125;/ai/v1</code>, Model ID <code className="font-mono text-[#1A1917]">@cf/meta/llama-4-scout-17b-16e-instruct</code>, API Key = your Cloudflare API token.
-                        </p>
                       </div>
                     )}
 
@@ -4580,8 +4625,10 @@ function App() {
                           placeholder={
                             provider === 'ollama'
                               ? 'Not required for local Ollama'
+                              : provider === 'cloudflare'
+                              ? 'Enter Cloudflare API token (or set CLOUDFLARE_API_KEY in .env)'
                               : provider === 'custom'
-                              ? 'Optional API key (e.g. Cloudflare API token, or leave blank for local servers)'
+                              ? 'Optional API key (leave blank for local servers)'
                               : envKeyStatus[provider]
                               ? 'Using server .env key (enter key to override)'
                               : 'Enter API key (stored locally in browser)'

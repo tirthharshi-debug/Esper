@@ -92,11 +92,21 @@ class LLMProvider(str, Enum):
     ANTHROPIC = "anthropic"
     OPENROUTER = "openrouter"
     GROQ = "groq"
+    CLOUDFLARE = "cloudflare"
     OLLAMA = "ollama"
     CUSTOM = "custom"
 
 
-def get_openai_compat_base_url(provider: LLMProvider, custom_base_url: str = "") -> Optional[str]:
+def get_openai_compat_base_url(
+    provider: LLMProvider,
+    custom_base_url: str = "",
+    account_id: str = "",
+) -> Optional[str]:
+    if provider == LLMProvider.CLOUDFLARE:
+        acct = (account_id or os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")).strip()
+        if not acct:
+            return None
+        return f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1"
     if provider == LLMProvider.CUSTOM:
         raw = (custom_base_url or os.environ.get("CUSTOM_BASE_URL", "")).strip().rstrip("/")
         return raw or None
@@ -140,6 +150,12 @@ PROVIDER_META: Dict[LLMProvider, Dict[str, Any]] = {
         "requires_key": True,
         "requires_base_url": False,
     },
+    LLMProvider.CLOUDFLARE: {
+        "name": "Cloudflare Workers AI",
+        "badge": "Edge Inference · Free Tier",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
     LLMProvider.OLLAMA: {
         "name": "Ollama (Local)",
         "badge": "Zero-Key · Air-Gapped",
@@ -148,7 +164,7 @@ PROVIDER_META: Dict[LLMProvider, Dict[str, Any]] = {
     },
     LLMProvider.CUSTOM: {
         "name": "Custom (OpenAI-Compatible)",
-        "badge": "BYO Endpoint · Workers AI / vLLM",
+        "badge": "BYO Endpoint · vLLM / LM Studio",
         "requires_key": False,
         "requires_base_url": True,
     },
@@ -176,6 +192,9 @@ CURATED_MODEL_REGISTRY: Dict[LLMProvider, List[Dict[str, Any]]] = {
     ],
     LLMProvider.GROQ: [
         {"id": "meta-llama/llama-4-scout-17b-16e-instruct", "label": "Llama 4 Scout 17B", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
+    ],
+    LLMProvider.CLOUDFLARE: [
+        {"id": "@cf/meta/llama-4-scout-17b-16e-instruct", "label": "Llama 4 Scout 17B", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 30},
     ],
     LLMProvider.OLLAMA: [
         {"id": "qwen2.5-vl", "label": "Qwen 2.5 VL", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 40},
@@ -381,6 +400,7 @@ async def fetch_live_models(
     provider: LLMProvider,
     api_key: str,
     base_url: str = "",
+    account_id: str = "",
 ) -> Tuple[List[str], Optional[str]]:
     """Query the provider's live models endpoint; returns (models, error_or_none)."""
     try:
@@ -428,10 +448,14 @@ async def fetch_live_models(
         resolved_base = (
             "https://api.openai.com/v1"
             if provider == LLMProvider.OPENAI
-            else get_openai_compat_base_url(provider, custom_base_url=base_url)
+            else get_openai_compat_base_url(provider, custom_base_url=base_url, account_id=account_id)
         )
         if not resolved_base:
-            return [], "No base URL configured"
+            return [], (
+                "Cloudflare Account ID is required."
+                if provider == LLMProvider.CLOUDFLARE
+                else "No base URL configured"
+            )
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         async with httpx.AsyncClient(timeout=6.0) as client:
             r = await client.get(f"{resolved_base.rstrip('/')}/models", headers=headers)
@@ -728,6 +752,7 @@ async def test_provider_model(
     api_key: str,
     llm_timeout: float = 15.0,
     base_url: str = "",
+    account_id: str = "",
 ) -> Dict[str, Any]:
     """Run a fast minimal probe against a provider/model to verify key + model readiness."""
     probe_timeout = min(float(llm_timeout or 15.0), 15.0)
@@ -755,7 +780,15 @@ async def test_provider_model(
                 timeout=probe_timeout,
             )
         else:
-            resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url)
+            resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url, account_id=account_id)
+            if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+                return {
+                    "ok": False,
+                    "provider": provider.value,
+                    "model": model,
+                    "elapsed_ms": 0,
+                    "error": "Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.",
+                }
             if provider == LLMProvider.CUSTOM and not resolved_base:
                 return {
                     "ok": False,
@@ -805,6 +838,7 @@ async def _run_classify_once(
     prompt: str,
     llm_timeout: Optional[float] = None,
     base_url: str = "",
+    account_id: str = "",
 ) -> Optional[str]:
     effective_timeout = float(llm_timeout) if (llm_timeout and llm_timeout > 0) else LLM_TIMEOUT_SEC
     if provider == LLMProvider.GEMINI:
@@ -846,7 +880,9 @@ async def _run_classify_once(
             timeout=effective_timeout,
         )
         return resp.content[0].text
-    resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url)
+    resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url, account_id=account_id)
+    if provider == LLMProvider.CLOUDFLARE and not resolved_base:
+        raise ValueError("Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.")
     if provider == LLMProvider.CUSTOM and not resolved_base:
         raise ValueError("Base URL is required for Custom (OpenAI-Compatible) providers.")
     client = AsyncOpenAI(api_key=api_key or "ollama", base_url=resolved_base)
@@ -875,6 +911,7 @@ async def classify_and_reply(
     last_run_summary: Optional[str] = None,
     llm_timeout: Optional[float] = None,
     base_url: str = "",
+    account_id: str = "",
 ) -> Dict[str, str]:
     """Classify user message into 'chat' (direct reply) or 'agent' (desktop execution)."""
     history_snippet = "\n".join(
@@ -911,17 +948,17 @@ Return ONLY valid JSON:
     model_notice = ""
     t0 = time.monotonic()
     try:
-        content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url)
+        content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url, account_id=account_id)
         _log_llm_event(provider.value, active_model, "summary", int((time.monotonic() - t0) * 1000), "ok")
     except Exception as exc:
         if _is_model_not_found_error(exc):
-            live_models, _ = await fetch_live_models(provider, api_key, base_url=base_url)
+            live_models, _ = await fetch_live_models(provider, api_key, base_url=base_url, account_id=account_id)
             resolved = _pick_best_fallback_model(active_model, live_models, provider)
             if resolved and resolved != active_model:
                 model_notice = f"Model '{active_model}' unavailable on {provider.value}; auto-switched to '{resolved}'."
                 active_model = resolved
                 try:
-                    content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url)
+                    content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url, account_id=account_id)
                     _log_llm_event(provider.value, active_model, "summary", int((time.monotonic() - t0) * 1000), "ok")
                 except Exception as retry_exc:
                     err_txt = _format_llm_error(retry_exc, active_model, provider.value)
@@ -1114,12 +1151,14 @@ class AgentLoop:
         workspace_files: Optional[List[Dict[str, Any]]] = None,
         mcp_servers: Optional[List[Dict[str, Any]]] = None,
         base_url: str = "",
+        account_id: str = "",
     ):
         self.sandbox_url = sandbox_url.rstrip("/")
         self.provider = provider
         self.model = model
         self.api_key = api_key
         self.base_url = (base_url or "").strip().rstrip("/")
+        self.account_id = (account_id or "").strip()
         self.llm_timeout = float(llm_timeout) if (llm_timeout and llm_timeout > 0) else LLM_TIMEOUT_SEC
         self.session_history: List[Dict[str, Any]] = list(session_history or [])
         self.workspace_files: List[Dict[str, Any]] = list(workspace_files or [])
@@ -1163,7 +1202,13 @@ class AgentLoop:
         elif self.provider == LLMProvider.ANTHROPIC:
             self.anthropic_client = AsyncAnthropic(api_key=self.api_key)
         else:
-            resolved_base = get_openai_compat_base_url(self.provider, custom_base_url=self.base_url)
+            resolved_base = get_openai_compat_base_url(
+                self.provider,
+                custom_base_url=self.base_url,
+                account_id=self.account_id,
+            )
+            if self.provider == LLMProvider.CLOUDFLARE and not resolved_base:
+                raise ValueError("Cloudflare Account ID is required. Enter it in Settings or set CLOUDFLARE_ACCOUNT_ID in .env.")
             if self.provider == LLMProvider.CUSTOM and not resolved_base:
                 raise ValueError("Base URL is required for Custom (OpenAI-Compatible) providers.")
             self.openai_client = AsyncOpenAI(
