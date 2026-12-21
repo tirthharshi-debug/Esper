@@ -5,71 +5,58 @@ const PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    defaultModel: 'gemini-3.5-flash-lite',
+    defaultModel: 'gemini-3.8-flash',
+    requiresKey: true,
+    requiresBaseUrl: false,
     models: [
-      'gemini-3.5-flash-lite',
       'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
       'gemini-4-neon',
       'gemini-4-hydrogen'
     ]
   },
   {
+    id: 'openai',
+    name: 'OpenAI',
+    defaultModel: 'gpt-4.1-mini',
+    requiresKey: true,
+    requiresBaseUrl: false,
+    models: [
+      'gpt-4.1-mini',
+      'gpt-4o'
+    ]
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    defaultModel: 'claude-sonnet-4-20250514',
+    requiresKey: true,
+    requiresBaseUrl: false,
+    models: [
+      'claude-sonnet-4-20250514',
+      'claude-3-5-haiku-20241022'
+    ]
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter (Free & Pro)',
-    defaultModel: 'google/gemini-2.5-flash-preview:free',
+    defaultModel: 'anthropic/claude-sonnet-4',
+    requiresKey: true,
+    requiresBaseUrl: false,
     models: [
-      'google/gemini-2.5-flash-preview:free',
-      'meta-llama/llama-4-maverick:free',
       'anthropic/claude-sonnet-4',
-      'openai/gpt-4o'
+      'openai/gpt-4o',
+      'meta-llama/llama-4-maverick:free'
     ]
   },
   {
     id: 'groq',
     name: 'Groq',
-    defaultModel: 'openai/gpt-oss-120b',
+    defaultModel: 'meta-llama/llama-4-scout-17b-16e-instruct',
+    requiresKey: true,
+    requiresBaseUrl: false,
     models: [
-      'openai/gpt-oss-120b',
-      'openai/gpt-oss-20b',
-      'qwen/qwen3.8-27b',
       'meta-llama/llama-4-scout-17b-16e-instruct'
-    ]
-  },
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    defaultModel: 'deepseek-chat',
-    models: [
-      'deepseek-chat',
-      'deepseek-reasoner'
-    ]
-  },
-  {
-    id: 'mistral',
-    name: 'Mistral AI',
-    defaultModel: 'pixtral-large-latest',
-    models: [
-      'pixtral-large-latest',
-      'mistral-large-latest',
-      'mistral-small-latest'
-    ]
-  },
-  {
-    id: 'together',
-    name: 'Together AI',
-    defaultModel: 'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
-    models: [
-      'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
-      'Qwen/Qwen2.5-VL-72B-Instruct'
-    ]
-  },
-  {
-    id: 'fireworks',
-    name: 'Fireworks AI',
-    defaultModel: 'accounts/fireworks/models/llama4-maverick-instruct-basic',
-    models: [
-      'accounts/fireworks/models/llama4-maverick-instruct-basic',
-      'accounts/fireworks/models/qwen2p5-vl-72b-instruct'
     ]
   },
   {
@@ -77,30 +64,18 @@ const PROVIDERS = [
     name: 'Ollama (Local)',
     defaultModel: 'qwen2.5-vl',
     requiresKey: false,
+    requiresBaseUrl: false,
     models: [
-      'qwen2.5-vl',
-      'llama3.2-vision'
+      'qwen2.5-vl'
     ]
   },
   {
-    id: 'anthropic',
-    name: 'Anthropic Claude',
-    defaultModel: 'claude-3-5-haiku-20241022',
-    models: [
-      'claude-3-5-haiku-20241022',
-      'claude-sonnet-4-20250514',
-      'claude-3-7-sonnet-20250219'
-    ]
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    defaultModel: 'gpt-4.1-mini',
-    models: [
-      'gpt-4.1-mini',
-      'gpt-4o',
-      'o3-mini'
-    ]
+    id: 'custom',
+    name: 'Custom (OpenAI-Compatible)',
+    defaultModel: '',
+    requiresKey: false,
+    requiresBaseUrl: true,
+    models: []
   }
 ]
 
@@ -269,7 +244,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Fenced code block ```
     if (trimmed.startsWith('```')) {
       const lang = trimmed.slice(3).trim()
       i++
@@ -283,7 +257,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Markdown table
     if (isTableRow(trimmed) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
       const header = splitRow(trimmed)
       i += 2
@@ -296,14 +269,12 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ type: 'hr' })
       i++
       continue
     }
 
-    // Headings (# .. ####)
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/)
     if (headingMatch) {
       blocks.push({ type: 'heading', level: headingMatch[1].length, text: headingMatch[2] })
@@ -311,7 +282,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Blockquote
     if (trimmed.startsWith('>')) {
       const quoteLines = []
       while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -322,7 +292,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Unordered list
     if (/^[-*+]\s+/.test(trimmed)) {
       const items = []
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
@@ -333,7 +302,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(trimmed)) {
       const items = []
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
@@ -344,7 +312,6 @@ function MarkdownContent({ content }) {
       continue
     }
 
-    // Paragraph / plain text block
     const textLines = []
     while (i < lines.length) {
       const cur = lines[i]
@@ -968,6 +935,7 @@ function App() {
     return 'landing'
   })
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(true)
+  const [providerCatalog, setProviderCatalog] = useState(PROVIDERS)
   const [provider, setProvider] = useState(() => {
     try {
       const saved = localStorage.getItem('ai_vd_active_provider') || localStorage.getItem('ai_vd_provider')
@@ -984,17 +952,24 @@ function App() {
       const savedMod = localStorage.getItem(`ai_vd_model_${p.id}`) || localStorage.getItem('ai_vd_active_model')
       return savedMod || p.defaultModel
     } catch {
-      return 'gemini-3.5-flash-lite'
+      return 'gemini-3.8-flash'
     }
   })
   const [customModelMode, setCustomModelMode] = useState(false)
+  const [customBaseUrl, setCustomBaseUrl] = useState(() => {
+    try {
+      return localStorage.getItem('ai_vd_custom_base_url') || ''
+    } catch {
+      return ''
+    }
+  })
   const [activeModel, setActiveModel] = useState(() => {
     try {
       const savedProv = localStorage.getItem('ai_vd_active_provider') || localStorage.getItem('ai_vd_provider') || 'gemini'
       const p = PROVIDERS.find(item => item.id === savedProv) || PROVIDERS[0]
       return localStorage.getItem(`ai_vd_model_${p.id}`) || localStorage.getItem('ai_vd_active_model') || p.defaultModel
     } catch {
-      return 'gemini-3.5-flash-lite'
+      return 'gemini-3.8-flash'
     }
   })
   const [apiKey, setApiKey] = useState('')
@@ -1214,15 +1189,6 @@ function App() {
     return s.length >= 8 && !s.includes('•') && !s.includes('****')
   }
 
-  const DEPRECATED_MODEL_ALIASES = {
-    'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
-    'llama-3.1-8b-instant': 'openai/gpt-oss-20b',
-    'llama3-70b-8192': 'openai/gpt-oss-120b',
-    'llama3-8b-8192': 'openai/gpt-oss-20b',
-    'qwen/qwen3.6-27b': 'qwen/qwen3.8-27b',
-    'qwen-qwq-32b': 'qwen/qwen3.8-27b',
-  }
-
   const [modelTesting, setModelTesting] = useState(false)
   const [modelTestResult, setModelTestResult] = useState(null)
 
@@ -1237,7 +1203,8 @@ function App() {
         body: JSON.stringify({
           provider,
           model: model,
-          api_key: apiKey || ''
+          api_key: apiKey || '',
+          base_url: provider === 'custom' ? customBaseUrl.trim() : ''
         })
       })
       const data = await res.json()
@@ -1249,14 +1216,18 @@ function App() {
     }
   }
 
-  const fetchLiveModelsForProvider = useCallback(async (prov, keyOverride) => {
+  const fetchLiveModelsForProvider = useCallback(async (prov, keyOverride, baseUrlOverride = '') => {
     const seq = ++modelFetchSeqRef.current
     setModelsLoading(true)
     try {
       const res = await fetch('/api/providers/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: prov, api_key: keyOverride || '' })
+        body: JSON.stringify({
+          provider: prov,
+          api_key: keyOverride || '',
+          base_url: prov === 'custom' ? (baseUrlOverride || '').trim() : ''
+        })
       })
       if (!res.ok || seq !== modelFetchSeqRef.current) return
       const data = await res.json()
@@ -1270,19 +1241,13 @@ function App() {
         [prov]: { live: Boolean(data.live), keySource: data.key_source, error: data.error }
       }))
 
-      // Auto-replace deprecated or unavailable cached model IDs when live list arrives
-      if (data.live && list.length > 0 && providerRef.current === prov) {
+      // Never overwrite user-entered custom endpoint IDs
+      if (data.live && list.length > 0 && providerRef.current === prov && prov !== 'custom') {
         const curSaved = localStorage.getItem(`ai_vd_model_${prov}`) || ''
-        const p = PROVIDERS.find(item => item.id === prov)
+        const p = providerCatalog.find(item => item.id === prov)
         const curEffective = curSaved || p?.defaultModel || list[0]
-        const mapped = DEPRECATED_MODEL_ALIASES[curEffective.toLowerCase()]
-        if (mapped && list.includes(mapped)) {
-          localStorage.setItem(`ai_vd_model_${prov}`, mapped)
-          setModel(mapped)
-          setActiveModel(mapped)
-          setCustomModelMode(false)
-        } else if (!list.includes(curEffective) && !curEffective.includes(':free')) {
-          const fallback = (mapped && list.includes(mapped)) ? mapped : (p?.defaultModel && list.includes(p.defaultModel) ? p.defaultModel : list[0])
+        if (!list.includes(curEffective) && !curEffective.includes(':free')) {
+          const fallback = p?.defaultModel && list.includes(p.defaultModel) ? p.defaultModel : list[0]
           localStorage.setItem(`ai_vd_model_${prov}`, fallback)
           setModel(fallback)
           setActiveModel(fallback)
@@ -1290,17 +1255,16 @@ function App() {
         }
       }
     } catch {
-      // ignore offline errors; static defaults remain active
     } finally {
       if (seq === modelFetchSeqRef.current) {
         setModelsLoading(false)
       }
     }
-  }, [])
+  }, [providerCatalog])
 
   useEffect(() => {
     setModelTestResult(null)
-  }, [provider, model, apiKey])
+  }, [provider, model, apiKey, customBaseUrl])
 
   const isLocalHost =
     typeof window !== 'undefined' &&
@@ -1311,40 +1275,65 @@ function App() {
   ).replace(/\/+$/, '')
 
   useEffect(() => {
+    if (!isLocalHost || view !== 'workspace') return
+    fetch('/api/providers')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!Array.isArray(data?.providers) || data.providers.length === 0) return
+        const mapped = data.providers.map(p => ({
+          id: p.id,
+          name: p.name,
+          badge: p.badge || '',
+          requiresKey: p.requires_key !== false,
+          requiresBaseUrl: Boolean(p.requires_base_url),
+          defaultModel: p.default_model || '',
+          models: Array.isArray(p.models) ? p.models : []
+        }))
+        setProviderCatalog(mapped)
+      })
+      .catch(() => {})
+  }, [isLocalHost, view])
+
+  useEffect(() => {
     const savedKey = localStorage.getItem(`ai_vd_api_key_${provider}`) || ''
     setApiKey(savedKey)
 
-    const p = PROVIDERS.find(item => item.id === provider)
-    let savedModel = localStorage.getItem(`ai_vd_model_${provider}`)
-    if (savedModel && DEPRECATED_MODEL_ALIASES[savedModel.toLowerCase()]) {
-      savedModel = DEPRECATED_MODEL_ALIASES[savedModel.toLowerCase()]
-      localStorage.setItem(`ai_vd_model_${provider}`, savedModel)
-    }
-    const nextModel = savedModel || p?.defaultModel || 'gemini-3.5-flash-lite'
+    const p = providerCatalog.find(item => item.id === provider)
+    const savedModel = localStorage.getItem(`ai_vd_model_${provider}`)
+    const nextModel = savedModel || p?.defaultModel || (provider === 'custom' ? '' : 'gemini-3.8-flash')
     setModel(nextModel)
     setActiveModel(nextModel)
     localStorage.setItem('ai_vd_active_model', nextModel)
     const knownList = liveModelsByProvider[provider]?.length ? liveModelsByProvider[provider] : (p?.models || [])
-    setCustomModelMode(Boolean(knownList.length && !knownList.includes(nextModel)))
+    if (provider === 'custom') {
+      setCustomModelMode(knownList.length === 0 || !knownList.includes(nextModel))
+    } else {
+      setCustomModelMode(Boolean(knownList.length && !knownList.includes(nextModel)))
+    }
 
     if (isLocalHost && view === 'workspace') {
-      fetchLiveModelsForProvider(provider, savedKey)
+      fetchLiveModelsForProvider(provider, savedKey, customBaseUrl)
     }
-  }, [provider, fetchLiveModelsForProvider, isLocalHost, view])
+  }, [provider, providerCatalog, fetchLiveModelsForProvider, isLocalHost, view])
 
   useEffect(() => {
     if (!isLocalHost || view !== 'workspace') return
     const trimmed = apiKey.trim()
     if (trimmed !== '' && !isRealUiKey(trimmed)) return
     const t = setTimeout(() => {
-      fetchLiveModelsForProvider(provider, apiKey)
+      fetchLiveModelsForProvider(provider, apiKey, customBaseUrl)
     }, 550)
     return () => clearTimeout(t)
-  }, [apiKey, provider, fetchLiveModelsForProvider, isLocalHost, view])
+  }, [apiKey, customBaseUrl, provider, fetchLiveModelsForProvider, isLocalHost, view])
 
   const handleApiKeyChange = (value) => {
     setApiKey(value)
     localStorage.setItem(`ai_vd_api_key_${provider}`, value)
+  }
+
+  const handleCustomBaseUrlChange = (value) => {
+    setCustomBaseUrl(value)
+    localStorage.setItem('ai_vd_custom_base_url', value)
   }
 
   const handleProviderChange = (nextProvider) => {
@@ -1352,7 +1341,7 @@ function App() {
     try {
       localStorage.setItem('ai_vd_active_provider', nextProvider)
       localStorage.setItem('ai_vd_provider', nextProvider)
-      const p = PROVIDERS.find(item => item.id === nextProvider)
+      const p = providerCatalog.find(item => item.id === nextProvider)
       const nextMod = localStorage.getItem(`ai_vd_model_${nextProvider}`) || p?.defaultModel || ''
       fetch('/api/preferences', {
         method: 'POST',
@@ -1818,7 +1807,7 @@ function App() {
         setElapsedSeconds(data.elapsed_seconds || 0)
         if (typeof data.steps === 'number') setPersistedStepCount(data.steps)
         const hasStoredPref = Boolean(localStorage.getItem('ai_vd_active_provider'))
-        if (!hasStoredPref && data.active_provider && PROVIDERS.some(p => p.id === data.active_provider)) {
+        if (!hasStoredPref && data.active_provider && providerCatalog.some(p => p.id === data.active_provider)) {
           setProvider(data.active_provider)
         }
         if ((data.running || !hasStoredPref) && data.active_model) {
@@ -1959,6 +1948,7 @@ function App() {
         provider,
         model,
         api_key: apiKey,
+        base_url: provider === 'custom' ? customBaseUrl.trim() : '',
         llm_timeout: Number(llmTimeout) || 60
       })
       if (res.session_id) activeSessionIdRef.current = res.session_id
@@ -2309,7 +2299,8 @@ function App() {
         name,
         provider,
         model,
-        api_key: apiKey
+        api_key: apiKey,
+        base_url: provider === 'custom' ? customBaseUrl.trim() : ''
       })
       setSkillNameInput('')
       await fetchSkills()
@@ -2397,6 +2388,7 @@ function App() {
         provider,
         model,
         api_key: apiKey,
+        base_url: provider === 'custom' ? customBaseUrl.trim() : '',
         llm_timeout: Number(llmTimeout) || 60
       })
     } catch (err) {
@@ -2624,7 +2616,7 @@ function App() {
 
   const isActive = ['planning', 'running', 'paused', 'awaiting_approval', 'human_control', 'stuck'].includes(status)
   const displayStepCount = steps.length > 0 ? steps.length : persistedStepCount
-  const currentProvider = PROVIDERS.find(p => p.id === provider)
+  const currentProvider = providerCatalog.find(p => p.id === provider)
   const isWaitingHuman = Boolean(humanRequest) || status === 'awaiting_approval'
   const statusMeta = isWaitingHuman
     ? STATUS_STYLES.awaiting_approval
@@ -2688,7 +2680,7 @@ function App() {
   const handleLaunchWorkspace = (initialPrompt = '') => {
     try {
       const storedProvider = localStorage.getItem('ai_vd_active_provider') || localStorage.getItem('ai_vd_provider')
-      if (storedProvider && PROVIDERS.some(p => p.id === storedProvider)) {
+      if (storedProvider && providerCatalog.some(p => p.id === storedProvider)) {
         setProvider(storedProvider)
         const storedMod = localStorage.getItem(`ai_vd_model_${storedProvider}`)
         if (storedMod) {
@@ -2829,9 +2821,7 @@ function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#F5F4F0] text-[#1A1917] overflow-hidden">
-      {/* Single Clean Editorial Header (48px) */}
       <header className="h-12 shrink-0 px-4 bg-[#F5F4F0] border-b border-[#E4E2DD] flex items-center justify-between gap-4">
-        {/* Left: Home + Minimal Dark Square Badge + Title + Status Pill */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -2863,7 +2853,6 @@ function App() {
           </span>
         </div>
 
-        {/* Center: Single Compact Telemetry Pill */}
         <div
           title={`${provider} · ${activeModel || model}${displayStepCount > 0 && elapsedSeconds > 0 ? ` · ${(elapsedSeconds / displayStepCount).toFixed(1)}s/step` : ''}`}
           className="flex items-center gap-2 bg-[#EAE7E0]/70 border border-[#E4E2DD] text-[#4A4843] font-mono tabular-nums text-[11px] px-3 h-8 rounded-full whitespace-nowrap"
@@ -2890,7 +2879,6 @@ function App() {
           <span className="text-[#1A1917]">{formatDuration(elapsedSeconds)}</span>
         </div>
 
-        {/* Right: Core Controls + Conditional Reconnect + Gear Settings */}
         <div className="flex items-center gap-1.5 shrink-0">
           {status === 'running' && (
             <button
@@ -2963,7 +2951,7 @@ function App() {
           )}
           <button
             type="button"
-            title={provider !== 'ollama' && !isRealUiKey(apiKey) && !envKeyStatus[provider] ? 'Settings · Missing API Key' : 'Settings'}
+            title={provider !== 'ollama' && provider !== 'custom' && !isRealUiKey(apiKey) && !envKeyStatus[provider] ? 'Settings · Missing API Key' : 'Settings'}
             aria-label="Settings"
             onClick={() => setSettingsOpen(o => !o)}
             className={`relative h-8 w-8 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
@@ -2976,16 +2964,14 @@ function App() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
-            {provider !== 'ollama' && !isRealUiKey(apiKey) && !envKeyStatus[provider] && (
+            {provider !== 'ollama' && provider !== 'custom' && !isRealUiKey(apiKey) && !envKeyStatus[provider] && (
               <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[#D95D39] ring-2 ring-[#F5F4F0]" />
             )}
           </button>
         </div>
       </header>
 
-      {/* Desktop-First Resizable Split Workspace */}
       <main ref={splitContainerRef} className="flex-1 min-h-0 flex flex-row overflow-hidden">
-        {/* Left: Live Virtual Desktop Stage */}
         <section
           ref={desktopContainerRef}
           onPointerEnter={() => {
@@ -3029,7 +3015,6 @@ function App() {
               {isResizingSplit && (
                 <div className="absolute inset-0 z-30 cursor-col-resize" />
               )}
-            {/* VNC Top-Right Take Control / Exit Fullscreen Pills */}
             <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
               {isFullscreen && (
                 <button
@@ -3162,7 +3147,6 @@ function App() {
             )}
             </div>
 
-            {/* Flush Docked Workbench Bar (Terminal & Live Code/File Editor) */}
             {isAgentPanelOpen && !isFullscreen && (
             <div className="shrink-0 bg-[#ECE9E2] border-t border-[#DCD9D2]">
               <div className="px-3 py-1.5 flex items-center justify-between gap-2">
@@ -3388,7 +3372,6 @@ function App() {
           </div>
         </section>
 
-        {/* Draggable Split Divider (VNC <-> Studio) */}
         {isAgentPanelOpen && !isFullscreen && (
           <div
             role="separator"
@@ -3420,7 +3403,6 @@ function App() {
           </div>
         )}
 
-        {/* Right: Editorial Chat & Execution Inspector (decoupled from Settings) */}
         {isAgentPanelOpen && (
         <aside
           style={{ width: `${100 - splitPct}%` }}
@@ -3429,7 +3411,6 @@ function App() {
           <div className="bg-white rounded-2xl border border-[#E4E2DD] shadow-sm flex-1 min-h-0 flex flex-col overflow-hidden relative">
             {isAgentPanelOpen && (
               <>
-            {/* Segmented Pill Bar + BiDi Indicator */}
             <div className="shrink-0 px-3 py-2.5 border-b border-[#E4E2DD] bg-[#FAF9F6]/60 flex items-center justify-between gap-2">
               <div className="inline-flex items-center bg-[#F5F4F0] p-1 rounded-xl border border-[#E4E2DD]/80">
                 {[
@@ -3513,7 +3494,6 @@ function App() {
               </div>
             )}
 
-            {/* Studio Tab */}
             {activeTab === 'studio' && (
               <>
                 <div className="relative flex-1 min-h-0 flex flex-col">
@@ -3844,7 +3824,6 @@ function App() {
                 )}
                 </div>
 
-                {/* Docked Bottom Composer */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault()
@@ -3961,7 +3940,6 @@ function App() {
               </>
             )}
 
-            {/* Files Tab */}
             {activeTab === 'files' && (
               <div
                 onDragOver={(e) => {
@@ -4089,7 +4067,6 @@ function App() {
               </div>
             )}
 
-            {/* Skills Tab */}
             {activeTab === 'skills' && (
               <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4178,7 +4155,6 @@ function App() {
                           </button>
                         </div>
 
-                        {/* Schedule & Webhook Trigger Controls */}
                         <div className="pt-2 border-t border-[#EAE8E2] space-y-1.5">
                           {sched ? (
                             <div className="space-y-1.5">
@@ -4268,7 +4244,6 @@ function App() {
               </div>
             )}
 
-            {/* History Tab */}
             {activeTab === 'history' && (
               <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -4372,7 +4347,6 @@ function App() {
         )}
       </main>
 
-      {/* Centered 3-Tab Settings Modal */}
       {settingsOpen && (
         <div
           onClick={() => setSettingsOpen(false)}
@@ -4382,7 +4356,6 @@ function App() {
             onClick={(e) => e.stopPropagation()}
             className="w-[90vw] max-w-3xl h-[min(82vh,620px)] bg-white rounded-2xl border border-[#DCD9D2] shadow-2xl flex flex-col overflow-hidden"
           >
-            {/* Modal Header */}
             <div className="shrink-0 px-5 py-3 bg-[#FAF9F6] border-b border-[#E4E2DD] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <svg className="h-4 w-4 text-[#1A1917]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
@@ -4402,14 +4375,13 @@ function App() {
               </button>
             </div>
 
-            {/* Modal Body: Left Navigation Rail + Right Content Pane */}
             <div className="flex-1 min-h-0 flex">
               <nav className="w-48 shrink-0 bg-[#F5F4F0] border-r border-[#E4E2DD] p-3 space-y-1">
                 {[
                   {
                     id: 'models',
                     label: 'Model & Keys',
-                    dot: provider !== 'ollama' && !isRealUiKey(apiKey) && !envKeyStatus[provider]
+                    dot: provider !== 'ollama' && provider !== 'custom' && !isRealUiKey(apiKey) && !envKeyStatus[provider]
                   },
                   { id: 'desktop', label: 'Desktop & VNC' },
                   {
@@ -4466,7 +4438,7 @@ function App() {
                           disabled={isActive}
                           className="w-full px-3 py-2 border border-[#DCD9D2] rounded-lg text-xs bg-white text-[#1A1917] focus:outline-none focus:border-[#1A1917]"
                         >
-                          {PROVIDERS.map(p => (
+                          {providerCatalog.map(p => (
                             <option key={p.id} value={p.id}>{p.name}</option>
                           ))}
                         </select>
@@ -4491,7 +4463,7 @@ function App() {
                             <button
                               type="button"
                               disabled={isActive || modelsLoading}
-                              onClick={() => fetchLiveModelsForProvider(provider, apiKey)}
+                              onClick={() => fetchLiveModelsForProvider(provider, apiKey, customBaseUrl)}
                               className="text-[11px] font-mono text-[#6E6B64] hover:text-[#D95D39] disabled:opacity-50"
                               title="Refresh live models accessible to the active API key"
                             >
@@ -4533,6 +4505,27 @@ function App() {
                       </div>
                     </div>
 
+                    {provider === 'custom' && (
+                      <div className="space-y-2">
+                        <label htmlFor="cfg-custom-base-url" className="block text-xs font-medium text-[#4A4843]">
+                          Base URL
+                        </label>
+                        <input
+                          id="cfg-custom-base-url"
+                          name="customBaseUrl"
+                          type="text"
+                          value={customBaseUrl}
+                          disabled={isActive}
+                          onChange={(e) => handleCustomBaseUrlChange(e.target.value)}
+                          placeholder="https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+                          className="w-full px-3 py-2 border border-[#DCD9D2] rounded-lg text-xs font-mono bg-white text-[#1A1917] placeholder:text-[#8C887F] focus:outline-none focus:border-[#1A1917]"
+                        />
+                        <p className="text-[11px] leading-relaxed text-[#6E6B64] m-0">
+                          Cloudflare Workers AI example: Base URL <code className="font-mono text-[#1A1917]">https://api.cloudflare.com/client/v4/accounts/&#123;account_id&#125;/ai/v1</code>, Model ID <code className="font-mono text-[#1A1917]">@cf/meta/llama-4-scout-17b-16e-instruct</code>, API Key = your Cloudflare API token.
+                        </p>
+                      </div>
+                    )}
+
                     {customModelMode && (
                       <div>
                         <label className="block text-xs font-medium text-[#4A4843] mb-1.5">Custom Model ID</label>
@@ -4541,7 +4534,7 @@ function App() {
                           value={model}
                           disabled={isActive}
                           onChange={(e) => handleModelChange(e.target.value)}
-                          placeholder="Enter custom model ID"
+                          placeholder={provider === 'custom' ? '@cf/meta/llama-4-scout-17b-16e-instruct' : 'Enter custom model ID'}
                           className="w-full px-3 py-2 border border-[#DCD9D2] rounded-lg text-xs font-mono bg-white text-[#1A1917] placeholder:text-[#8C887F] focus:outline-none focus:border-[#1A1917]"
                         />
                       </div>
@@ -4562,9 +4555,13 @@ function App() {
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-800 border border-emerald-600/20">
                             Using Desktop Key
                           </span>
-                        ) : envKeyStatus[provider] ? (
+                        ) : envKeyStatus[provider] && provider !== 'custom' ? (
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#EBE9E3] text-[#1A1917] border border-[#DCD9D2]">
                             Using .env Key
+                          </span>
+                        ) : provider === 'custom' ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#EBE9E3] text-[#4A4843]">
+                            Optional · Custom Key
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#D95D39]/10 text-[#D95D39] border border-[#D95D39]/25">
@@ -4583,6 +4580,8 @@ function App() {
                           placeholder={
                             provider === 'ollama'
                               ? 'Not required for local Ollama'
+                              : provider === 'custom'
+                              ? 'Optional API key (e.g. Cloudflare API token, or leave blank for local servers)'
                               : envKeyStatus[provider]
                               ? 'Using server .env key (enter key to override)'
                               : 'Enter API key (stored locally in browser)'
@@ -4879,7 +4878,6 @@ function App() {
         </div>
       )}
 
-      {/* Step Screenshot Lightbox */}
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}

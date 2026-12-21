@@ -92,90 +92,104 @@ class LLMProvider(str, Enum):
     ANTHROPIC = "anthropic"
     OPENROUTER = "openrouter"
     GROQ = "groq"
-    DEEPSEEK = "deepseek"
-    MISTRAL = "mistral"
-    TOGETHER = "together"
-    FIREWORKS = "fireworks"
     OLLAMA = "ollama"
+    CUSTOM = "custom"
 
 
-def get_openai_compat_base_url(provider: LLMProvider) -> Optional[str]:
+def get_openai_compat_base_url(provider: LLMProvider, custom_base_url: str = "") -> Optional[str]:
+    if provider == LLMProvider.CUSTOM:
+        raw = (custom_base_url or os.environ.get("CUSTOM_BASE_URL", "")).strip().rstrip("/")
+        return raw or None
     return {
         LLMProvider.OPENROUTER: "https://openrouter.ai/api/v1",
         LLMProvider.GROQ: "https://api.groq.com/openai/v1",
-        LLMProvider.DEEPSEEK: "https://api.deepseek.com",
-        LLMProvider.MISTRAL: "https://api.mistral.ai/v1",
-        LLMProvider.TOGETHER: "https://api.together.xyz/v1",
-        LLMProvider.FIREWORKS: "https://api.fireworks.ai/inference/v1",
         LLMProvider.OLLAMA: os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434/v1"),
     }.get(provider)
 
 
-MODEL_ALIASES: Dict[str, str] = {
-    "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
-    "llama-3.1-8b-instant": "openai/gpt-oss-20b",
-    "llama3-70b-8192": "openai/gpt-oss-120b",
-    "llama3-8b-8192": "openai/gpt-oss-20b",
-    "qwen/qwen3.6-27b": "qwen/qwen3.8-27b",
-    "qwen-qwq-32b": "qwen/qwen3.8-27b",
+MODEL_ALIASES: Dict[str, str] = {}
+
+PROVIDER_META: Dict[LLMProvider, Dict[str, Any]] = {
+    LLMProvider.GEMINI: {
+        "name": "Google Gemini",
+        "badge": "Fast · Vision + Thinking",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
+    LLMProvider.OPENAI: {
+        "name": "OpenAI",
+        "badge": "Balanced · Tool Calling",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
+    LLMProvider.ANTHROPIC: {
+        "name": "Anthropic",
+        "badge": "Reasoning · Coding",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
+    LLMProvider.OPENROUTER: {
+        "name": "OpenRouter (Free & Pro)",
+        "badge": "Multi-Vendor · Free Tiers",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
+    LLMProvider.GROQ: {
+        "name": "Groq",
+        "badge": "Ultra-Low Latency LPU",
+        "requires_key": True,
+        "requires_base_url": False,
+    },
+    LLMProvider.OLLAMA: {
+        "name": "Ollama (Local)",
+        "badge": "Zero-Key · Air-Gapped",
+        "requires_key": False,
+        "requires_base_url": False,
+    },
+    LLMProvider.CUSTOM: {
+        "name": "Custom (OpenAI-Compatible)",
+        "badge": "BYO Endpoint · Workers AI / vLLM",
+        "requires_key": False,
+        "requires_base_url": True,
+    },
 }
 
 CURATED_MODEL_REGISTRY: Dict[LLMProvider, List[Dict[str, Any]]] = {
     LLMProvider.GEMINI: [
-        {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
         {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 30},
+        {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
         {"id": "gemini-4-neon", "label": "Gemini 4 Neon", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
         {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "tier": "reasoning", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 45},
-    ],
-    LLMProvider.OPENROUTER: [
-        {"id": "google/gemini-2.5-flash-preview:free", "label": "Gemini 2.5 Flash (Free)", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 30},
-        {"id": "meta-llama/llama-4-maverick:free", "label": "Llama 4 Maverick (Free)", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "anthropic/claude-sonnet-4", "label": "Claude Sonnet 4", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "openai/gpt-4o", "label": "GPT-4o", "tier": "reasoning", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-    ],
-    LLMProvider.GROQ: [
-        {"id": "openai/gpt-oss-120b", "label": "GPT-OSS 120B", "tier": "balanced", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 25},
-        {"id": "openai/gpt-oss-20b", "label": "GPT-OSS 20B", "tier": "fast", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 20},
-        {"id": "qwen/qwen3.8-27b", "label": "Qwen 3.8 27B", "tier": "reasoning", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 30},
-        {"id": "meta-llama/llama-4-scout-17b-16e-instruct", "label": "Llama 4 Scout 17B", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
-    ],
-    LLMProvider.DEEPSEEK: [
-        {"id": "deepseek-chat", "label": "DeepSeek Chat", "tier": "fast", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 30},
-        {"id": "deepseek-reasoner", "label": "DeepSeek Reasoner", "tier": "reasoning", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 45},
-    ],
-    LLMProvider.MISTRAL: [
-        {"id": "pixtral-large-latest", "label": "Pixtral Large", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "mistral-large-latest", "label": "Mistral Large", "tier": "reasoning", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "mistral-small-latest", "label": "Mistral Small", "tier": "fast", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 25},
-    ],
-    LLMProvider.TOGETHER: [
-        {"id": "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8", "label": "Llama 4 Maverick 17B", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "Qwen/Qwen2.5-VL-72B-Instruct", "label": "Qwen 2.5 VL 72B", "tier": "reasoning", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 40},
-    ],
-    LLMProvider.FIREWORKS: [
-        {"id": "accounts/fireworks/models/llama4-maverick-instruct-basic", "label": "Llama 4 Maverick", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "accounts/fireworks/models/qwen2p5-vl-32b-instruct", "label": "Qwen 2.5 VL 32B", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 30},
     ],
     LLMProvider.OPENAI: [
         {"id": "gpt-4.1-mini", "label": "GPT-4.1 Mini", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
         {"id": "gpt-4o", "label": "GPT-4o", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 30},
-        {"id": "o3-mini", "label": "o3-mini", "tier": "reasoning", "supports_tools": True, "supports_vision": False, "supports_streaming": True, "planning_timeout_s": 40},
     ],
     LLMProvider.ANTHROPIC: [
-        {"id": "claude-3-5-haiku-20241022", "label": "Claude 3.5 Haiku", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
         {"id": "claude-sonnet-4-20250514", "label": "Claude Sonnet 4", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
-        {"id": "claude-3-7-sonnet-20250219", "label": "Claude 3.7 Sonnet", "tier": "reasoning", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 40},
+        {"id": "claude-3-5-haiku-20241022", "label": "Claude 3.5 Haiku", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
+    ],
+    LLMProvider.OPENROUTER: [
+        {"id": "anthropic/claude-sonnet-4", "label": "Claude Sonnet 4", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
+        {"id": "openai/gpt-4o", "label": "GPT-4o", "tier": "reasoning", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
+        {"id": "meta-llama/llama-4-maverick:free", "label": "Llama 4 Maverick (Free)", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 35},
+    ],
+    LLMProvider.GROQ: [
+        {"id": "meta-llama/llama-4-scout-17b-16e-instruct", "label": "Llama 4 Scout 17B", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 25},
     ],
     LLMProvider.OLLAMA: [
         {"id": "qwen2.5-vl", "label": "Qwen 2.5 VL", "tier": "fast", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 40},
-        {"id": "llama3.2-vision", "label": "Llama 3.2 Vision", "tier": "balanced", "supports_tools": True, "supports_vision": True, "supports_streaming": True, "planning_timeout_s": 45},
     ],
+    LLMProvider.CUSTOM: [],
 }
 
 PROVIDER_DEFAULT_MODELS: Dict[LLMProvider, List[str]] = {
     prov: [item["id"] for item in items]
     for prov, items in CURATED_MODEL_REGISTRY.items()
 }
+
+DEFAULT_PROVIDER_ID = LLMProvider.GEMINI.value
+DEFAULT_MODEL_ID = PROVIDER_DEFAULT_MODELS[LLMProvider.GEMINI][0]
 
 
 def get_model_metadata(provider: LLMProvider, model_id: str) -> Dict[str, Any]:
@@ -199,6 +213,26 @@ def get_curated_catalog(provider: Optional[LLMProvider] = None) -> Dict[str, Lis
     if provider is not None:
         return {provider.value: [dict(m) for m in CURATED_MODEL_REGISTRY.get(provider, [])]}
     return {p.value: [dict(m) for m in items] for p, items in CURATED_MODEL_REGISTRY.items()}
+
+
+def get_provider_catalog_payload() -> List[Dict[str, Any]]:
+    """Single source of truth for frontend provider dropdowns, Landing Page, and defaults."""
+    out: List[Dict[str, Any]] = []
+    for prov in LLMProvider:
+        meta = PROVIDER_META[prov]
+        catalog = [dict(m) for m in CURATED_MODEL_REGISTRY.get(prov, [])]
+        models = [m["id"] for m in catalog]
+        out.append({
+            "id": prov.value,
+            "name": meta["name"],
+            "badge": meta["badge"],
+            "requires_key": bool(meta["requires_key"]),
+            "requires_base_url": bool(meta["requires_base_url"]),
+            "default_model": models[0] if models else "",
+            "models": models,
+            "model_catalog": catalog,
+        })
+    return out
 
 
 def _log_llm_event(
@@ -343,7 +377,11 @@ def _rank_models(models: List[str], provider: LLMProvider) -> List[str]:
     return cleaned[:80]
 
 
-async def fetch_live_models(provider: LLMProvider, api_key: str) -> Tuple[List[str], Optional[str]]:
+async def fetch_live_models(
+    provider: LLMProvider,
+    api_key: str,
+    base_url: str = "",
+) -> Tuple[List[str], Optional[str]]:
     """Query the provider's live models endpoint; returns (models, error_or_none)."""
     try:
         if provider == LLMProvider.GEMINI:
@@ -387,12 +425,16 @@ async def fetch_live_models(provider: LLMProvider, api_key: str) -> Tuple[List[s
             raw = [item.get("name", "") for item in data.get("models", []) if isinstance(item, dict)]
             return _rank_models(raw, provider), None
 
-        base_url = "https://api.openai.com/v1" if provider == LLMProvider.OPENAI else get_openai_compat_base_url(provider)
-        if not base_url:
+        resolved_base = (
+            "https://api.openai.com/v1"
+            if provider == LLMProvider.OPENAI
+            else get_openai_compat_base_url(provider, custom_base_url=base_url)
+        )
+        if not resolved_base:
             return [], "No base URL configured"
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         async with httpx.AsyncClient(timeout=6.0) as client:
-            r = await client.get(f"{base_url.rstrip('/')}/models", headers=headers)
+            r = await client.get(f"{resolved_base.rstrip('/')}/models", headers=headers)
             r.raise_for_status()
             data = r.json()
         raw = [item.get("id", "") for item in data.get("data", []) if isinstance(item, dict)]
@@ -685,6 +727,7 @@ async def test_provider_model(
     model: str,
     api_key: str,
     llm_timeout: float = 15.0,
+    base_url: str = "",
 ) -> Dict[str, Any]:
     """Run a fast minimal probe against a provider/model to verify key + model readiness."""
     probe_timeout = min(float(llm_timeout or 15.0), 15.0)
@@ -712,8 +755,16 @@ async def test_provider_model(
                 timeout=probe_timeout,
             )
         else:
-            base_url = get_openai_compat_base_url(provider)
-            client = AsyncOpenAI(api_key=api_key or "ollama", base_url=base_url)
+            resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url)
+            if provider == LLMProvider.CUSTOM and not resolved_base:
+                return {
+                    "ok": False,
+                    "provider": provider.value,
+                    "model": model,
+                    "elapsed_ms": 0,
+                    "error": "Base URL is required for Custom (OpenAI-Compatible) providers.",
+                }
+            client = AsyncOpenAI(api_key=api_key or "ollama", base_url=resolved_base)
             await asyncio.wait_for(
                 client.chat.completions.create(
                     model=model,
@@ -753,6 +804,7 @@ async def _run_classify_once(
     api_key: str,
     prompt: str,
     llm_timeout: Optional[float] = None,
+    base_url: str = "",
 ) -> Optional[str]:
     effective_timeout = float(llm_timeout) if (llm_timeout and llm_timeout > 0) else LLM_TIMEOUT_SEC
     if provider == LLMProvider.GEMINI:
@@ -794,8 +846,10 @@ async def _run_classify_once(
             timeout=effective_timeout,
         )
         return resp.content[0].text
-    base_url = get_openai_compat_base_url(provider)
-    client = AsyncOpenAI(api_key=api_key or "ollama", base_url=base_url)
+    resolved_base = get_openai_compat_base_url(provider, custom_base_url=base_url)
+    if provider == LLMProvider.CUSTOM and not resolved_base:
+        raise ValueError("Base URL is required for Custom (OpenAI-Compatible) providers.")
+    client = AsyncOpenAI(api_key=api_key or "ollama", base_url=resolved_base)
     kwargs: Dict[str, Any] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
@@ -820,6 +874,7 @@ async def classify_and_reply(
     workspace_files: List[Dict[str, Any]],
     last_run_summary: Optional[str] = None,
     llm_timeout: Optional[float] = None,
+    base_url: str = "",
 ) -> Dict[str, str]:
     """Classify user message into 'chat' (direct reply) or 'agent' (desktop execution)."""
     history_snippet = "\n".join(
@@ -856,17 +911,17 @@ Return ONLY valid JSON:
     model_notice = ""
     t0 = time.monotonic()
     try:
-        content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout)
+        content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url)
         _log_llm_event(provider.value, active_model, "summary", int((time.monotonic() - t0) * 1000), "ok")
     except Exception as exc:
         if _is_model_not_found_error(exc):
-            live_models, _ = await fetch_live_models(provider, api_key)
+            live_models, _ = await fetch_live_models(provider, api_key, base_url=base_url)
             resolved = _pick_best_fallback_model(active_model, live_models, provider)
             if resolved and resolved != active_model:
                 model_notice = f"Model '{active_model}' unavailable on {provider.value}; auto-switched to '{resolved}'."
                 active_model = resolved
                 try:
-                    content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout)
+                    content = await _run_classify_once(provider, active_model, api_key, prompt, llm_timeout=llm_timeout, base_url=base_url)
                     _log_llm_event(provider.value, active_model, "summary", int((time.monotonic() - t0) * 1000), "ok")
                 except Exception as retry_exc:
                     err_txt = _format_llm_error(retry_exc, active_model, provider.value)
@@ -1058,11 +1113,13 @@ class AgentLoop:
         session_history: Optional[List[Dict[str, Any]]] = None,
         workspace_files: Optional[List[Dict[str, Any]]] = None,
         mcp_servers: Optional[List[Dict[str, Any]]] = None,
+        base_url: str = "",
     ):
         self.sandbox_url = sandbox_url.rstrip("/")
         self.provider = provider
         self.model = model
         self.api_key = api_key
+        self.base_url = (base_url or "").strip().rstrip("/")
         self.llm_timeout = float(llm_timeout) if (llm_timeout and llm_timeout > 0) else LLM_TIMEOUT_SEC
         self.session_history: List[Dict[str, Any]] = list(session_history or [])
         self.workspace_files: List[Dict[str, Any]] = list(workspace_files or [])
@@ -1106,10 +1163,12 @@ class AgentLoop:
         elif self.provider == LLMProvider.ANTHROPIC:
             self.anthropic_client = AsyncAnthropic(api_key=self.api_key)
         else:
-            base_url = get_openai_compat_base_url(self.provider)
+            resolved_base = get_openai_compat_base_url(self.provider, custom_base_url=self.base_url)
+            if self.provider == LLMProvider.CUSTOM and not resolved_base:
+                raise ValueError("Base URL is required for Custom (OpenAI-Compatible) providers.")
             self.openai_client = AsyncOpenAI(
                 api_key=self.api_key or "ollama",
-                base_url=base_url,
+                base_url=resolved_base,
             )
 
     @property
@@ -2238,7 +2297,6 @@ Recent Action History (last 14 steps):
         self._ask_human_reject_count = 0
 
         try:
-            # Architect pass: initial milestone decomposition (strict timeout; fail fast on fatal errors)
             try:
                 init_shot = await self.get_screenshot()
                 init_llm_b64, _, _, _ = _compress_screenshot(init_shot["image_base64"])
@@ -2311,7 +2369,6 @@ Recent Action History (last 14 steps):
                 try:
                     step = await self.call_llm(messages)
                 except (TimeoutError, asyncio.TimeoutError):
-                    # Retry once with only the latest 1 screenshot
                     retry_messages = self.build_prompt(llm_b64, ui_elements=ui_elements, max_images=1)
                     step = await self.call_llm(retry_messages)
                 self._prev_screenshot_b64 = llm_b64
@@ -2325,7 +2382,6 @@ Recent Action History (last 14 steps):
                 if step.scratchpad:
                     self.scratchpad.update(step.scratchpad)
 
-                # Perceptual screen-diff + duplicate-signature loop guard
                 sig = (step.action.value, self._action_signature(step), screen_hash)
                 self._recent_signatures.append(sig)
                 if len(self._recent_signatures) > 3:
@@ -2346,7 +2402,6 @@ Recent Action History (last 14 steps):
                 else:
                     self._stuck_warning = ""
 
-                # Destructive bash guardrail -> require human approval
                 is_destructive_block = False
                 if step.action == ActionType.BASH and _is_destructive_bash(step.text):
                     step.action = ActionType.ASK_HUMAN
@@ -2355,7 +2410,6 @@ Recent Action History (last 14 steps):
                         f"Destructive bash command blocked pending approval: {step.text[:160]}"
                     )
 
-                # Guard against premature technical or back-to-back duplicate ask_human requests
                 if step.action == ActionType.ASK_HUMAN and not is_destructive_block:
                     reason_text = (step.requires_human_reason or "").strip()
                     norm_reason = " ".join(reason_text.lower().split())
@@ -2415,7 +2469,6 @@ Recent Action History (last 14 steps):
                 if on_step:
                     await on_step(step, step_index)
 
-                # True blocking ask_human on asyncio.Event
                 if step.action == ActionType.ASK_HUMAN:
                     self._last_ask_human_reason = " ".join((step.requires_human_reason or "").lower().split())
                     self.status = "awaiting_approval"
@@ -2517,7 +2570,6 @@ Recent Action History (last 14 steps):
                     if on_step:
                         await on_step(error_step, len(self.steps))
 
-                # Rolling episodic memory compression every 10 steps
                 if len(self.steps) - self._last_compressed_step >= 10:
                     window = self.steps[self._last_compressed_step : self._last_compressed_step + 10]
                     digest_lines = [
@@ -2624,7 +2676,6 @@ Recent Action History (last 14 steps):
                         if step.exit_code not in (None, 0):
                             raise RuntimeError(f"Bash step exited with {step.exit_code}: {step.stderr}")
                 except Exception as exc:
-                    # Automatic fallback to AI vision loop
                     self.steering_messages.append(
                         f"Skill replay failed at step {step_idx} ({action.value}): {exc}. Complete the goal adaptively."
                     )

@@ -21,12 +21,15 @@ from dotenv import load_dotenv
 from agent_loop import (
     AgentLoop,
     ActionType,
+    DEFAULT_MODEL_ID,
+    DEFAULT_PROVIDER_ID,
     LLMProvider,
     PROVIDER_DEFAULT_MODELS,
     classify_and_reply,
     fetch_live_models,
     get_curated_catalog,
     get_openai_compat_base_url,
+    get_provider_catalog_payload,
     mcp_discover_tools,
     test_provider_model,
 )
@@ -65,29 +68,32 @@ active_websockets: list[WebSocket] = []
 chat_history: List[Dict[str, Any]] = []
 session_history: List[Dict[str, Any]] = []
 active_session_id: str = "default"
-last_active_provider: str = "gemini"
-last_active_model: str = "gemini-3.5-flash-lite"
+last_active_provider: str = DEFAULT_PROVIDER_ID
+last_active_model: str = DEFAULT_MODEL_ID
 
 
 class StartRequest(BaseModel):
     goal: str
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
     api_key: str = ""
+    base_url: str = ""
     llm_timeout: Optional[float] = None
 
 
 class ChatRequest(BaseModel):
     message: str
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
     api_key: str = ""
+    base_url: str = ""
     llm_timeout: Optional[float] = None
 
 
 class ProviderModelsRequest(BaseModel):
-    provider: str = "gemini"
+    provider: str = DEFAULT_PROVIDER_ID
     api_key: str = ""
+    base_url: str = ""
 
 
 class SteerRequest(BaseModel):
@@ -100,9 +106,10 @@ class ResumeRequest(BaseModel):
 
 class SaveSkillRequest(BaseModel):
     name: str
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
     api_key: str = ""
+    base_url: str = ""
 
 
 class SkillDocUpdateRequest(BaseModel):
@@ -136,17 +143,19 @@ class ClipboardRequest(BaseModel):
 
 
 class RunSkillRequest(BaseModel):
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
     api_key: str = ""
+    base_url: str = ""
     llm_timeout: Optional[float] = None
 
 
 class WebhookRunRequest(BaseModel):
     goal: str
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
     api_key: str = ""
+    base_url: str = ""
     wait_for_completion: bool = True
 
 
@@ -227,7 +236,7 @@ def _init_state_db():
                 enabled INTEGER NOT NULL DEFAULT 1,
                 webhook_token TEXT NOT NULL,
                 provider TEXT NOT NULL DEFAULT 'gemini',
-                model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+                model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
                 last_run_at REAL,
                 next_run_at REAL,
                 last_status TEXT,
@@ -334,13 +343,16 @@ def _load_mcp_servers(enabled_only: bool = False) -> List[Dict[str, Any]]:
 
 def _load_preferences() -> tuple[str, str]:
     if not os.path.isfile(STATE_DB_PATH):
-        return "gemini", "gemini-3.5-flash-lite"
+        return DEFAULT_PROVIDER_ID, DEFAULT_MODEL_ID
     try:
         with sqlite3.connect(STATE_DB_PATH) as conn:
             rows = dict(conn.execute("SELECT key, value FROM preferences").fetchall())
-        return rows.get("provider", "gemini"), rows.get("model", "gemini-3.5-flash-lite")
+        prov = rows.get("provider", DEFAULT_PROVIDER_ID)
+        if prov not in {p.value for p in LLMProvider}:
+            return DEFAULT_PROVIDER_ID, DEFAULT_MODEL_ID
+        return prov, rows.get("model", DEFAULT_MODEL_ID)
     except Exception:
-        return "gemini", "gemini-3.5-flash-lite"
+        return DEFAULT_PROVIDER_ID, DEFAULT_MODEL_ID
 
 
 def _save_preferences(provider_val: str, model_val: str):
@@ -703,6 +715,12 @@ def _is_real_api_key(val: Optional[str]) -> bool:
     return True
 
 
+def _resolve_base_url(provider: LLMProvider, base_url: str = "") -> str:
+    if provider == LLMProvider.CUSTOM:
+        return (base_url or os.environ.get("CUSTOM_BASE_URL", "")).strip().rstrip("/")
+    return ""
+
+
 def _resolve_provider_and_key_with_source(
     provider_str: str,
     api_key: str,
@@ -723,6 +741,9 @@ def _resolve_provider_and_key_with_source(
     if _is_real_api_key(env_val):
         return provider, env_val.strip(), "env"
 
+    if provider == LLMProvider.CUSTOM:
+        return provider, "", "custom_no_key"
+
     if allow_missing:
         return provider, "", "missing"
     raise HTTPException(status_code=400, detail=f"API key required for {provider_str}")
@@ -731,6 +752,15 @@ def _resolve_provider_and_key_with_source(
 def _resolve_provider_and_key(provider_str: str, api_key: str) -> tuple[LLMProvider, str]:
     provider, resolved_key, _ = _resolve_provider_and_key_with_source(provider_str, api_key)
     return provider, resolved_key
+
+
+@app.get("/api/providers")
+async def list_providers_catalog():
+    return {
+        "default_provider": DEFAULT_PROVIDER_ID,
+        "default_model": DEFAULT_MODEL_ID,
+        "providers": get_provider_catalog_payload(),
+    }
 
 
 @app.get("/api/providers/env-status")
@@ -748,17 +778,17 @@ async def provider_env_status():
         except Exception:
             ollama_ready = False
 
+    custom_base = os.environ.get("CUSTOM_BASE_URL", "").strip()
+    custom_ready = bool(custom_base and custom_base.startswith(("http://", "https://")))
+
     return {
         "gemini": _is_real_api_key(os.environ.get("GEMINI_API_KEY")),
         "openai": _is_real_api_key(os.environ.get("OPENAI_API_KEY")),
         "anthropic": _is_real_api_key(os.environ.get("ANTHROPIC_API_KEY")),
         "openrouter": _is_real_api_key(os.environ.get("OPENROUTER_API_KEY")),
         "groq": _is_real_api_key(os.environ.get("GROQ_API_KEY")),
-        "deepseek": _is_real_api_key(os.environ.get("DEEPSEEK_API_KEY")),
-        "mistral": _is_real_api_key(os.environ.get("MISTRAL_API_KEY")),
-        "together": _is_real_api_key(os.environ.get("TOGETHER_API_KEY")),
-        "fireworks": _is_real_api_key(os.environ.get("FIREWORKS_API_KEY")),
         "ollama": ollama_ready,
+        "custom": custom_ready,
     }
 
 
@@ -766,6 +796,7 @@ class ModelTestRequest(BaseModel):
     provider: str
     model: str = ""
     api_key: Optional[str] = None
+    base_url: str = ""
 
 
 @app.post("/api/providers/models")
@@ -775,8 +806,18 @@ async def list_provider_models(request: ProviderModelsRequest):
         request.api_key,
         allow_missing=True,
     )
+    resolved_base = _resolve_base_url(provider, request.base_url)
     defaults = list(PROVIDER_DEFAULT_MODELS.get(provider, []))
     catalog = get_curated_catalog(provider).get(provider.value, [])
+    if provider == LLMProvider.CUSTOM and not resolved_base:
+        return {
+            "provider": provider.value,
+            "models": [],
+            "model_catalog": [],
+            "live": False,
+            "key_source": key_source,
+            "error": None,
+        }
     if key_source == "missing":
         return {
             "provider": provider.value,
@@ -786,7 +827,7 @@ async def list_provider_models(request: ProviderModelsRequest):
             "key_source": "missing",
             "error": None,
         }
-    live_models, err = await fetch_live_models(provider, resolved_key)
+    live_models, err = await fetch_live_models(provider, resolved_key, base_url=resolved_base)
     if live_models:
         return {
             "provider": provider.value,
@@ -810,11 +851,19 @@ async def list_provider_models(request: ProviderModelsRequest):
 async def test_model_preflight(request: ModelTestRequest):
     provider, resolved_key, key_source = _resolve_provider_and_key_with_source(
         request.provider,
-        request.api_key,
+        request.api_key or "",
         allow_missing=True,
     )
+    resolved_base = _resolve_base_url(provider, request.base_url)
     defaults = PROVIDER_DEFAULT_MODELS.get(provider, [])
     target_model = (request.model or "").strip() or (defaults[0] if defaults else "")
+    if provider == LLMProvider.CUSTOM and not resolved_base:
+        return {
+            "ok": False,
+            "provider": provider.value,
+            "model": target_model,
+            "error": "Base URL is required for Custom (OpenAI-Compatible) providers.",
+        }
     if not target_model:
         return {
             "ok": False,
@@ -829,7 +878,7 @@ async def test_model_preflight(request: ModelTestRequest):
             "model": target_model,
             "error": f"Missing API key for {provider.value}.",
         }
-    return await test_provider_model(provider, target_model, resolved_key, llm_timeout=15.0)
+    return await test_provider_model(provider, target_model, resolved_key, llm_timeout=15.0, base_url=resolved_base)
 
 
 async def _fetch_sandbox_files() -> List[Dict[str, Any]]:
@@ -925,6 +974,7 @@ def _launch_agent_task(
     api_key: str,
     llm_timeout: Optional[float] = None,
     workspace_files: Optional[List[Dict[str, Any]]] = None,
+    base_url: str = "",
 ):
     global agent, active_agent_task, last_active_provider, last_active_model
     last_active_provider = provider.value
@@ -945,6 +995,7 @@ def _launch_agent_task(
         session_history=prior_history,
         workspace_files=workspace_files,
         mcp_servers=_load_mcp_servers(enabled_only=True),
+        base_url=base_url,
     )
     my_session_id = active_session_id
     on_step, on_plan, on_human_request = _make_callbacks()
@@ -1057,6 +1108,7 @@ async def new_chat_session():
         agent.running = False
         agent.paused = False
         agent.waiting_for_human = False
+        agent.human_control = False
         agent.status = "idle"
         agent.start_time = None
         agent.end_time = None
@@ -1082,8 +1134,7 @@ async def chat_endpoint(request: ChatRequest):
         agent.waiting_for_human = False
         agent.human_control = False
 
-    # If agent is paused / waiting for human, treat chat message as mid-run steering
-    if agent and agent.running and (agent.paused or agent.waiting_for_human):
+    if agent and agent.running and (agent.paused or agent.waiting_for_human or getattr(agent, "human_control", False)):
         session_history.append({"role": "user", "content": message})
         agent.steer(message)
         await broadcast_log({"type": "status", "status": "running"})
@@ -1101,6 +1152,11 @@ async def chat_endpoint(request: ChatRequest):
         return {"mode": "steer", "reply": reply}
 
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
+    resolved_base = _resolve_base_url(provider, request.base_url)
+    if provider == LLMProvider.CUSTOM and not resolved_base:
+        raise HTTPException(status_code=400, detail="Base URL is required for Custom (OpenAI-Compatible) providers.")
+    if not (request.model or "").strip():
+        raise HTTPException(status_code=400, detail="Model ID is required.")
     workspace_files = await _fetch_sandbox_files()
     last_summary = agent.final_summary if agent else None
 
@@ -1114,6 +1170,7 @@ async def chat_endpoint(request: ChatRequest):
             workspace_files=workspace_files,
             last_run_summary=last_summary,
             llm_timeout=request.llm_timeout,
+            base_url=resolved_base,
         )
     except HTTPException:
         raise
@@ -1157,7 +1214,7 @@ async def chat_endpoint(request: ChatRequest):
     ack = classification.get("reply") or "Starting desktop execution now."
     await _append_chat("assistant", ack)
     async with agent_lock:
-        _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files)
+        _launch_agent_task(message, provider, active_model, api_key, request.llm_timeout, workspace_files=workspace_files, base_url=resolved_base)
     session_history.append({"role": "user", "content": message})
     return {"mode": "agent", "reply": ack, "goal": message, "resolved_model": active_model, "session_id": active_session_id}
 
@@ -1180,6 +1237,7 @@ async def start_agent(request: StartRequest):
 async def webhook_run(request: WebhookRunRequest):
     global agent, active_agent_task
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
+    resolved_base = _resolve_base_url(provider, request.base_url)
     sandbox_url = os.environ.get("SANDBOX_URL", "http://localhost:8000")
     on_step, on_plan, on_human_request = _make_callbacks()
 
@@ -1191,6 +1249,7 @@ async def webhook_run(request: WebhookRunRequest):
             provider=provider,
             model=request.model,
             api_key=api_key,
+            base_url=resolved_base,
         )
         agent = local_agent
         if not request.wait_for_completion:
@@ -1535,6 +1594,7 @@ async def run_skill(name: str, request: RunSkillRequest):
         raise HTTPException(status_code=404, detail=f"Skill '{name}' not found")
 
     provider, api_key = _resolve_provider_and_key(request.provider, request.api_key)
+    resolved_base = _resolve_base_url(provider, request.base_url)
     last_active_provider = provider.value
     last_active_model = request.model
     _save_preferences(provider.value, request.model)
@@ -1552,6 +1612,7 @@ async def run_skill(name: str, request: RunSkillRequest):
         api_key=api_key,
         llm_timeout=request.llm_timeout,
         session_history=list(session_history),
+        base_url=resolved_base,
         workspace_files=workspace_files,
         mcp_servers=_load_mcp_servers(enabled_only=True),
     )
@@ -1786,6 +1847,7 @@ async def load_history_session(session_id: str):
         agent.running = False
         agent.paused = False
         agent.waiting_for_human = False
+        agent.human_control = False
         agent.status = snap.get("status", "done")
         agent.final_summary = snap.get("final_summary")
         agent.last_error = snap.get("last_error")
@@ -1868,6 +1930,10 @@ async def reset_desktop(request: Optional[ResetDesktopRequest] = Body(default=No
         agent.scratchpad = {}
         agent.steering_messages = []
         agent.current_goal = ""
+        agent.running = False
+        agent.paused = False
+        agent.waiting_for_human = False
+        agent.human_control = False
         agent.status = "idle"
         agent.start_time = None
         agent.end_time = None
@@ -2186,8 +2252,8 @@ class ScheduleCreateRequest(BaseModel):
     skill_name: str
     interval_minutes: int = 60
     enabled: bool = True
-    provider: str = "gemini"
-    model: str = "gemini-3.5-flash-lite"
+    provider: str = DEFAULT_PROVIDER_ID
+    model: str = DEFAULT_MODEL_ID
 
 
 class ScheduleUpdateRequest(BaseModel):

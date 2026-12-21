@@ -17,7 +17,7 @@ The workflow is straightforward: assign a task in plain English, watch every cli
 ## Key Features
 
 - **Live Visual Sandbox (`:99`)**: Ubuntu 24.04 desktop running Xvfb (`1366x768x24`), Xfce, x11vnc, noVNC (`:6080`), and Firefox configured with WebDriver BiDi (`:9222`) plus AT-SPI2 accessibility inspection.
-- **Multi-Model BYOK Engine**: Bring your own API key for Google Gemini, OpenRouter (including `:free` models), Groq, DeepSeek, Mistral, Together AI, Fireworks AI, OpenAI, Anthropic, or point to a local Ollama server via `OLLAMA_BASE_URL`.
+- **Multi-Model BYOK Engine**: Bring your own API key for Google Gemini, OpenAI, Anthropic, OpenRouter (including `:free` models), Groq, a local Ollama server via `OLLAMA_BASE_URL`, or any custom OpenAI-compatible endpoint (`CUSTOM_BASE_URL` / `CUSTOM_API_KEY`, including Cloudflare Workers AI, vLLM, and LM Studio).
 - **MCP Server Integration**: Ships with `backend/mcp_server.py` (FastMCP) so external clients like Claude Desktop or Cursor can drive the sandbox directly using 7 desktop control tools.
 - **Studio & Deliverable Workspace (`/#/workspace`)**: Split-pane React + Framer Motion interface combining the live desktop stream, milestone plan tracking, collapsible step timeline, docked terminal and file editor, `/workspace` file uploads, persistent saved skills, run history, and Markdown deliverable exports.
 - **Human-in-the-Loop Takeover**: Pause runs, take over the mouse and keyboard directly inside noVNC for logins, CAPTCHAs, or OTP prompts, and hand control back to the agent with an optional note.
@@ -86,22 +86,29 @@ Mapped directly from `docker-compose.yml`:
 
 ## Configuration (`.env`)
 
-Copy `.env.example` to `.env`. At least one cloud provider key or local Ollama endpoint is required to run tasks.
+Copy `.env.example` to `.env`. At least one cloud provider key, local Ollama endpoint, or custom OpenAI-compatible endpoint is required to run tasks.
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Optional* | empty | Google Gemini API key |
-| `OPENROUTER_API_KEY` | Optional* | empty | OpenRouter API key (supports free `:free` models) |
-| `GROQ_API_KEY` | Optional* | empty | Groq API key |
-| `DEEPSEEK_API_KEY` | Optional* | empty | DeepSeek API key |
-| `MISTRAL_API_KEY` | Optional* | empty | Mistral API key |
-| `TOGETHER_API_KEY` | Optional* | empty | Together AI API key |
-| `FIREWORKS_API_KEY` | Optional* | empty | Fireworks AI API key |
-| `OLLAMA_BASE_URL` | Optional* | `http://host.docker.internal:11434/v1` | Local Ollama OpenAI-compatible base URL |
 | `OPENAI_API_KEY` | Optional* | empty | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Optional* | empty | Anthropic API key |
+| `OPENROUTER_API_KEY` | Optional* | empty | OpenRouter API key (supports free `:free` models) |
+| `GROQ_API_KEY` | Optional* | empty | Groq API key |
+| `OLLAMA_BASE_URL` | Optional* | `http://host.docker.internal:11434/v1` | Local Ollama OpenAI-compatible base URL |
+| `CUSTOM_BASE_URL` | Optional* | empty | Custom OpenAI-compatible endpoint base URL (e.g., Cloudflare Workers AI, vLLM, LM Studio, DeepSeek, Mistral) |
+| `CUSTOM_API_KEY` | Optional* | empty | Optional API key/token for the custom OpenAI-compatible endpoint |
 
-\*Provide at least one cloud API key or a running Ollama endpoint.
+\*Provide at least one cloud API key, a running Ollama endpoint, or a custom OpenAI-compatible endpoint.
+
+### Custom Endpoint Example: Cloudflare Workers AI
+
+```env
+CUSTOM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1
+CUSTOM_API_KEY=your_cloudflare_api_token
+```
+
+In Workspace Settings, choose **Custom (OpenAI-Compatible)** and set the **Custom Model ID** to `@cf/meta/llama-4-scout-17b-16e-instruct`.
 
 > **Tip:** Larger vision/reasoning models handle multi-step browser automation much more reliably. Smaller or free-tier models work well for simple tasks, but may retry, pause, or run slower on complex sites.
 

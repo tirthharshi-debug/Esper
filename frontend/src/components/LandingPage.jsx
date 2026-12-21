@@ -257,50 +257,59 @@ const MINI_OS_PRESETS = [
   }
 ]
 
-const CURATED_PROVIDERS = [
+const DEFAULT_LANDING_PROVIDERS = [
   {
     id: 'gemini',
     name: 'Google Gemini',
     badge: 'Fast · Vision + Thinking',
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-neon', 'gemini-4-hydrogen'],
+    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-neon', 'gemini-4-hydrogen'],
     svg: geminiSvg
   },
   {
     id: 'openai',
     name: 'OpenAI',
     badge: 'Balanced · Tool Calling',
-    models: ['gpt-4.1-mini', 'gpt-4o', 'o3-mini'],
+    models: ['gpt-4.1-mini', 'gpt-4o'],
     svg: openaiSvg
   },
   {
     id: 'anthropic',
     name: 'Anthropic',
     badge: 'Reasoning · Coding',
-    models: ['claude-3-5-haiku-20241022', 'claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219'],
+    models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022'],
     svg: anthropicSvg
-  },
-  {
-    id: 'groq',
-    name: 'Groq',
-    badge: 'Ultra-Low Latency LPU',
-    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'meta-llama/llama-4-scout-17b-16e-instruct'],
-    svg: groqSvg
   },
   {
     id: 'openrouter',
     name: 'OpenRouter',
     badge: 'Multi-Vendor · Free Tiers',
-    models: ['google/gemini-2.5-flash-preview:free', 'meta-llama/llama-4-maverick:free', 'anthropic/claude-sonnet-4', 'openai/gpt-4o'],
+    models: ['anthropic/claude-sonnet-4', 'openai/gpt-4o', 'meta-llama/llama-4-maverick:free'],
     svg: openrouterSvg
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    badge: 'Ultra-Low Latency LPU',
+    models: ['meta-llama/llama-4-scout-17b-16e-instruct'],
+    svg: groqSvg
   },
   {
     id: 'ollama',
     name: 'Ollama / Local',
     badge: 'Zero-Key · Air-Gapped',
-    models: ['qwen2.5-vl', 'llama3.2-vision'],
+    models: ['qwen2.5-vl'],
     svg: ollamaSvg
   }
 ]
+
+const PROVIDER_SVG_MAP = {
+  gemini: geminiSvg,
+  openai: openaiSvg,
+  anthropic: anthropicSvg,
+  openrouter: openrouterSvg,
+  groq: groqSvg,
+  ollama: ollamaSvg
+}
 
 const WORKFLOW_STEPS = [
   {
@@ -538,17 +547,15 @@ export default function LandingPage({ onLaunchWorkspace }) {
   const coordRef = useRef(null)
   const heroRafRef = useRef(0)
 
-  // Interactive Mini-OS Hero Demo state
   const [presetIdx, setPresetIdx] = useState(0)
   const [demoStepIdx, setDemoStepIdx] = useState(0)
   const [demoPlaying, setDemoPlaying] = useState(false)
   const [somOn, setSomOn] = useState(true)
 
-  // Section 2 Provider Strip hover state
   const [hoveredProviderId, setHoveredProviderId] = useState(null)
-  const hoveredProvider = CURATED_PROVIDERS.find((p) => p.id === hoveredProviderId) || null
+  const [landingProviders, setLandingProviders] = useState(DEFAULT_LANDING_PROVIDERS)
+  const hoveredProvider = landingProviders.find((p) => p.id === hoveredProviderId) || null
 
-  // Hero phrase cycling state
   const [heroPhraseIdx, setHeroPhraseIdx] = useState(0)
   const [planLoopIdx, setPlanLoopIdx] = useState(0)
   const prefersReducedMotion = useReducedMotion()
@@ -602,9 +609,27 @@ export default function LandingPage({ onLaunchWorkspace }) {
         if (mounted) setSandboxOnline(res.ok)
         if (res.ok) {
           try {
-            const envRes = await fetch('/api/providers/env-status')
+            const [envRes, provRes] = await Promise.all([
+              fetch('/api/providers/env-status'),
+              fetch('/api/providers')
+            ])
             if (envRes.ok && mounted) {
               setEnvStatus(await envRes.json())
+            }
+            if (provRes.ok && mounted) {
+              const catalogData = await provRes.json()
+              if (Array.isArray(catalogData?.providers)) {
+                const synced = catalogData.providers
+                  .filter((p) => PROVIDER_SVG_MAP[p.id])
+                  .map((p) => ({
+                    id: p.id,
+                    name: p.id === 'ollama' ? 'Ollama / Local' : p.id === 'openrouter' ? 'OpenRouter' : p.name,
+                    badge: p.badge || '',
+                    models: Array.isArray(p.models) ? p.models : [],
+                    svg: PROVIDER_SVG_MAP[p.id]
+                  }))
+                if (synced.length > 0) setLandingProviders(synced)
+              }
             }
           } catch {
             // ignore
@@ -683,7 +708,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
 
   return (
     <div className="min-h-screen bg-[#F5F4F0] text-[#1A1917] font-sans antialiased">
-      {/* Top Sticky Minimal Navbar */}
       <header className="sticky top-0 z-40 h-16 bg-[#F5F4F0]/90 backdrop-blur-md border-b border-[#1A1917]/10">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
           <a href="#top" className="flex items-center gap-2.5 shrink-0">
@@ -732,24 +756,20 @@ export default function LandingPage({ onLaunchWorkspace }) {
         </div>
       </header>
 
-      {/* SECTION 1: Framed Cloud Hero + 1:1 Interactive Workspace Centerpiece */}
       <section id="top" className="bg-[#F5F4F0] border-b border-[#1A1917]/15 py-4 sm:py-6 px-3 sm:px-6">
         <div className="relative max-w-7xl mx-auto rounded-3xl overflow-hidden border border-[#1A1917]/10 shadow-[0_12px_40px_-12px_rgba(26,25,23,0.12)]">
-          {/* Warm Dusk Cloud Backdrop */}
           <img
             src="/hero-bg.jpg"
             alt=""
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
           />
-          {/* Top-Down Editorial Stone Wash */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#F5F4F0]/85 via-[#F5F4F0]/35 to-transparent"
           />
 
           <div className="relative z-10 px-5 sm:px-10 pt-14 sm:pt-16 pb-10 sm:pb-14">
-            {/* Restrained Editorial Hero Typography & Staggered Motion */}
             <div className="max-w-3xl mx-auto text-center">
               <motion.h1
                 {...revealProps(0)}
@@ -808,7 +828,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
               </motion.div>
             </div>
 
-            {/* 1:1 Interactive #/workspace Miniature */}
             <motion.div id="demo" {...revealProps(0.24)}>
               <HeroWorkspaceDemo />
             </motion.div>
@@ -816,7 +835,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
         </div>
       </section>
 
-      {/* SECTION 2: Quiet Provider Logo Strip */}
       <section id="models" className="bg-[#F5F4F0] border-b border-[#1A1917]/10">
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
@@ -833,7 +851,7 @@ export default function LandingPage({ onLaunchWorkspace }) {
             onMouseLeave={() => setHoveredProviderId(null)}
             className="mt-8 flex flex-wrap items-center justify-center gap-10 md:gap-14"
           >
-            {CURATED_PROVIDERS.map((prov) => (
+            {landingProviders.map((prov) => (
               <button
                 key={prov.id}
                 type="button"
@@ -866,7 +884,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
         </motion.div>
       </section>
 
-      {/* SECTION 3: Spacious 4-Step Workflow with Warm Dusk Cloud Backdrop */}
       <section id="workflow" className="bg-[#F5F4F0] border-b border-[#1A1917]/10 py-14 md:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="rounded-3xl px-6 sm:px-10 py-20 md:py-24 bg-gradient-to-b from-[#ECEAE4] via-[#EFE1D6] to-[#E9D4C5]/80 border border-[#1A1917]/8">
@@ -977,7 +994,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   </div>
                   <div className="flex-1 p-2 grid grid-cols-2 gap-1.5 items-stretch">
-                    {/* Mini App */}
                     <div className="rounded-md border border-[#1A1917]/10 bg-[#FAF9F6] p-1.5 flex flex-col items-center justify-center gap-1">
                       <span className="font-mono text-[11px] font-semibold text-[#1A1917] leading-none tabular-nums">
                         25:00
@@ -986,14 +1002,12 @@ export default function LandingPage({ onLaunchWorkspace }) {
                         Start
                       </span>
                     </div>
-                    {/* Mini Terminal */}
                     <div className="bg-[#1A1917] rounded-md p-2 font-mono text-[8.5px] text-[#F5F4F0]/85 flex flex-col justify-center gap-0.5 leading-tight">
                       <span className="truncate">$ check-ui</span>
                       <span className="text-[#4ADE80] truncate">✓ click ok</span>
                     </div>
                   </div>
 
-                  {/* Calm Gliding Terracotta Cursor + Subtle Click Ripple */}
                   <motion.div
                     aria-hidden="true"
                     animate={
@@ -1083,7 +1097,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
         </div>
       </section>
 
-      {/* SECTION 4: Cloud-Backed Quickstart Band */}
       <section id="quickstart" className="bg-[#F5F4F0] py-24 md:py-28">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="relative rounded-3xl overflow-hidden px-6 sm:px-10 py-20 md:py-24 border border-[#1A1917]/10">
@@ -1143,7 +1156,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
         </div>
       </section>
 
-      {/* Clean Dark Footer */}
       <footer className="bg-[#141311] text-[#F5F4F0] py-14">
         <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1.5">
