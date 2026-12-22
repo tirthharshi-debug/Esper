@@ -582,7 +582,10 @@ export default function LandingPage({ onLaunchWorkspace }) {
 
   const isLocalHost =
     typeof window !== 'undefined' &&
-    ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '::1' ||
+      window.location.hostname.endsWith('.local'))
   const isLocalMode = sandboxOnline === true
 
   const configuredCount = Object.values(envStatus).filter(Boolean).length
@@ -745,13 +748,6 @@ export default function LandingPage({ onLaunchWorkspace }) {
                 />
               </svg>
             </a>
-            <button
-              type="button"
-              onClick={() => onLaunchWorkspace('')}
-              className="rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-4 py-2 transition-colors duration-200 whitespace-nowrap"
-            >
-              Launch Workspace
-            </button>
           </div>
         </div>
       </header>
@@ -809,22 +805,42 @@ export default function LandingPage({ onLaunchWorkspace }) {
                 {...revealProps(0.16)}
                 className="mt-8 mb-12 flex justify-center"
               >
-                <motion.button
-                  type="button"
-                  onClick={() => onLaunchWorkspace('')}
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 shadow-sm transition-colors duration-200"
-                >
-                  <span>Launch Workspace</span>
-                  <span
-                    aria-hidden="true"
-                    className="inline-block transition-transform duration-200 group-hover:translate-x-[2px]"
+                {isLocalHost ? (
+                  <motion.button
+                    type="button"
+                    onClick={() => onLaunchWorkspace('')}
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 shadow-sm transition-colors duration-200"
                   >
-                    →
-                  </span>
-                </motion.button>
+                    <span>Launch Workspace</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-block transition-transform duration-200 group-hover:translate-x-[2px]"
+                    >
+                      →
+                    </span>
+                  </motion.button>
+                ) : (
+                  <motion.a
+                    href={GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 shadow-sm transition-colors duration-200"
+                  >
+                    <span>View on GitHub</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-block transition-transform duration-200 group-hover:translate-x-[2px]"
+                    >
+                      →
+                    </span>
+                  </motion.a>
+                )}
               </motion.div>
             </div>
 
@@ -1134,22 +1150,36 @@ export default function LandingPage({ onLaunchWorkspace }) {
               </div>
 
               <div className="mt-10 flex justify-center">
-                <motion.button
-                  type="button"
-                  onClick={() => onLaunchWorkspace('')}
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 transition-colors duration-200 shadow-sm"
-                >
-                  <span>Launch Workspace</span>
-                  <span
-                    aria-hidden="true"
-                    className="inline-block transition-transform duration-200 group-hover:translate-x-[2px]"
+                {isLocalHost ? (
+                  <motion.button
+                    type="button"
+                    onClick={() => onLaunchWorkspace('')}
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 transition-colors duration-200 shadow-sm"
                   >
-                    →
-                  </span>
-                </motion.button>
+                    <span>Launch Workspace</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-block transition-transform duration-200 group-hover:translate-x-[2px]"
+                    >
+                      →
+                    </span>
+                  </motion.button>
+                ) : (
+                  <motion.a
+                    href={GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className="group inline-flex items-center gap-2 rounded-full bg-[#1A1917] hover:bg-[#D95D39] text-[#F5F4F0] text-sm font-medium px-6 py-3 transition-colors duration-200 shadow-sm"
+                  >
+                    <span>View on GitHub</span>
+                  </motion.a>
+                )}
               </div>
             </div>
           </div>
